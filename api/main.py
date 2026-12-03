@@ -870,9 +870,72 @@ def _report_history(lot_id):
     return rows[-7:], legend
 
 
+_DEMO_QUOTES = re.compile(r"[\"'`«»“”„‘’ʻʼ]")
+_DEMO_FORM = (r"(?:MCHJ|MChJ|XK|QK|OK|ICHK|AJ|DUK|YaTT|YTT|OOO|ООО|ЧП|ИП|АО|LLC|"
+              r"Masuliyati cheklangan jamiyati|mas['‘’ʻ]?uliyati cheklangan jamiyati)")
+_DEMO_FORM_WORD = re.compile(r"(^|\s)" + _DEMO_FORM + r"(?=\s|$)", re.I)
+
+
+def _demo_mask(detail, hist, legend):
+    """Demo niqobi for the PDF: every supplier firm name -> "Firma A/B…" (letters as on the lot page:
+    bids by % of start price ascending). Works on a deep copy; the cached lot payload is not touched."""
+    import copy
+    detail, hist, legend = copy.deepcopy(detail), copy.deepcopy(hist), copy.deepcopy(legend)
+    labels = {}
+
+    def norm(n):
+        return re.sub(r"\s+", " ", _DEMO_QUOTES.sub("", str(n))).strip().upper()
+
+    def add(n):
+        if n and norm(n) and norm(n) not in labels:
+            i = len(labels)
+            labels[norm(n)] = (n, f"Firma {chr(65 + i) if i < 26 else 'A' + str(i - 25)}")
+
+    for b in sorted(detail.get("bids") or [], key=lambda b: (b.get("pct_of_start") is None, b.get("pct_of_start") or 0)):
+        add(b.get("name"))
+    add(detail.get("winner"))
+    reg = detail.get("registry") or {}
+    for side in ("winner", "reserve"):
+        add((reg.get(side) or {}).get("name"))
+    for ph in detail.get("pair_history") or []:
+        add(ph.get("a"))
+        add(ph.get("b"))
+    for v in (legend or {}).values():
+        add(v)
+    pats = []
+    for raw, lab in labels.values():
+        core = re.sub(r"\s+", " ", _DEMO_FORM_WORD.sub(" ", _DEMO_QUOTES.sub(" ", str(raw)))).strip()
+        if len(core) >= 4:
+            body = r"[\s\"'«»“”‘’]+".join(re.escape(w) for w in core.split(" "))
+            pats.append((len(core), re.compile(r"(?:" + _DEMO_FORM + r"\s+)?(?:[\"'«“‘]\s*)?" + body +
+                                               r"(?:\s*[\"'»”’])?(?:\s+" + _DEMO_FORM + r")?", re.I), lab))
+    pats.sort(key=lambda x: -x[0])
+
+    def sub(x):
+        if isinstance(x, str):
+            for _, rx, lab in pats:
+                x = rx.sub(lab, x)
+            return x
+        if isinstance(x, list):
+            return [sub(v) for v in x]
+        if isinstance(x, dict):
+            return {k: sub(v) for k, v in x.items()}
+        return x
+
+    detail = sub(detail)
+    for b in detail.get("bids") or []:
+        if b.get("name") and not str(b["name"]).startswith("Firma "):
+            b["name"] = labels.get(norm(b["name"]), (None, "Firma ?"))[1]
+    for side in ("winner", "reserve"):
+        f = (detail.get("registry") or {}).get(side)
+        if f:
+            f["stir"] = None
+    return detail, sub(hist), sub(legend)
+
+
 @app.get("/api/lots/{lot_id}/report.pdf")
 def report_pdf(lot_id: str, role: Role = "inspector", decision: Optional[Literal["investigate", "dismiss"]] = None,
-               reason: Optional[str] = None):
+               reason: Optional[str] = None, demo: int = 0):
     if role == "commission":
         raise HTTPException(403, "Ma'lumotnoma faqat inspektor uchun.")
     from app.api.report import build_pdf
@@ -882,6 +945,8 @@ def report_pdf(lot_id: str, role: Role = "inspector", decision: Optional[Literal
     else:
         dec = detail.get("decision")
     hist, legend = _report_history(lot_id)
+    if demo:  # Demo niqobi on the page -> company names masked in the PDF too
+        detail, hist, legend = _demo_mask(detail, hist, legend)
     pdf = build_pdf(detail, dec, hist, legend, store.meta["data_as_of"])
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="malumotnoma-{lot_id}.pdf"'})
@@ -933,8 +998,10 @@ def _group_detail(group_id, m):
     for e in E.itertuples():
         stats.setdefault(e.src, [0, 0])[0] += int(e.lots)
         stats.setdefault(e.dst, [0, 0])[1] += int(e.lots)
+    # net_id: the same firm's node id in /api/network (Tarmoq "Halqalar" highlights group firms); persons have none
     nodes = [dict(id=firm_id(k), label=name_of[k], name=name_of[k], lots_out=stats.get(k, [0, 0])[0],
-                  lots_in=stats.get(k, [0, 0])[1]) for k in name_of]
+                  lots_in=stats.get(k, [0, 0])[1], net_id=("s:" + str(k)[2:]) if str(k).startswith("S:") else None)
+             for k in name_of]
     rel = {"refusal": "rad etdi, lot keyingisiga o'tdi", "cobid_loss": "birga qatnashdi; birinchisi yutdi, ikkinchisi yutqazdi"}
     edges = []
     for e in E.itertuples():

@@ -32,6 +32,30 @@ export function strongestPair(d: LotDetail): PairHistory | null {
   return [...d.pair_history].sort((a, b) => b.together - a.together)[0];
 }
 
+/**
+ * Registry matches keyed by the 5 compared rows. The API sends detailed fields (same_founder, cross_role,
+ * same_address_house…); older payloads use the row names directly. A row matches if any of its fields does.
+ */
+const REG_ALIAS: Record<string, string[]> = {
+  founder: ["founder", "same_founder", "cross_role", "founder_chain"],
+  director: ["director", "same_director", "cross_role"],
+  address: ["address", "same_address_house", "same_address_exact"],
+  phone: ["phone", "same_phone"],
+  email: ["email", "same_email"],
+  reg_period: ["reg_period", "reg_within_30d"],
+};
+export function registryRows(reg: { matches: { field: string; match: boolean; detail_uz?: string }[] } | null | undefined) {
+  const out = new Map<string, { field: string; match: boolean; detail_uz?: string }>();
+  if (!reg) return out;
+  for (const [row, fields] of Object.entries(REG_ALIAS)) {
+    const ms = reg.matches.filter((m) => fields.includes(m.field));
+    if (ms.length) out.set(row, { field: row, match: ms.some((m) => m.match), detail_uz: ms.find((m) => m.match)?.detail_uz });
+  }
+  return out;
+}
+export const registryHits = (reg: Parameters<typeof registryRows>[0]) =>
+  ["founder", "director", "address", "phone", "reg_period"].filter((f) => registryRows(reg).get(f)?.match).length;
+
 /** Real, short evidence value for a family tile. Never invented. */
 export function familyValue(d: LotDetail, f: Family): string | null {
   const cards = fired(d.signals[f]);
@@ -72,7 +96,7 @@ export function familyValue(d: LotDetail, f: Family): string | null {
   }
   // boglanish
   if (d.registry) {
-    const n = d.registry.matches.filter((m) => m.match && ["founder", "director", "address", "phone", "reg_period"].includes(m.field)).length;
+    const n = registryHits(d.registry);
     if (n > 0) return `reyestr: ${n}/5 maydon mos`;
   }
   const cc = by("captured_customer");

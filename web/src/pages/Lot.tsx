@@ -7,12 +7,13 @@ import type { AuditEntry, CommissionAction, DecisionAction, Family, LotDetail } 
 import { FAMILIES } from "../lib/risk";
 import { clean, fmtDateDots, fmtInt, fmtTime, isCyrillic, uz } from "../lib/format";
 import { regionMeta } from "../lib/regions";
-import { familyFired, firmLetters, fired, strongestPair } from "../lib/evidence";
-import { Button, ButtonLink, cx, EmptyState, ErrorState, GlassCard, IconTile, RiskRing, scoreBand, SkeletonRows } from "../components/ui";
+import { familyFired, firmLetters, fired, registryHits, strongestPair } from "../lib/evidence";
+import { Button, ButtonLink, cx, EmptyState, ErrorState, GlassCard, IconTile, RiskRing, scoreBand, SkeletonRows, StrengthBadge } from "../components/ui";
 import { PriceChart } from "../components/lot/PriceChart";
 import { SubmitTimeline } from "../components/lot/SubmitTimeline";
 import { RegistryCompare } from "../components/lot/RegistryCompare";
-import { maskName, registerFirms } from "../lib/mask";
+import { getMask, maskName, maskText, registerFirms } from "../lib/mask";
+import { strengthOf } from "../lib/strength";
 import { actionLabel, AuditLog, Card, FamilyTiles, NoProtocol, PairFacts, SignalDetails, useToast, vmRefs, Vm653Chips } from "../components/lot/parts";
 import { getMethodologyCached } from "../api";
 import {
@@ -121,6 +122,17 @@ function InspectorLot({ d }: { d: LotDetail }) {
 
   const firedFamilies = FAMILIES.filter((f) => familyFired(d, f)).length;
   const narxFired = familyFired(d, "narx");
+  // the strongest, proven evidence (registry link winner ↔ reserve) goes first when present
+  const regCard = fired(d.signals.boglanish).find((c) => c.code === "registry_link");
+  const regFirst = !!regCard || !!d.registry?.matches.some((m) => m.match);
+  const famOrder: Family[] = regFirst ? ["boglanish", ...FAMILIES.filter((f) => f !== "boglanish")] : FAMILIES;
+  const reasons = useMemo(() => {
+    const list = [...(d.top_reasons ?? [])];
+    if (!regCard) return list;
+    const i = list.findIndex((r) => r === regCard.explanation || uz(r) === uz(regCard.explanation));
+    if (i > 0) list.unshift(...list.splice(i, 1));
+    return list;
+  }, [d.top_reasons, regCard]);
   const pair = strongestPair(d);
   const pr = fired(d.signals.ishtirok).find((c) => c.code === "perennial_runner_up");
   const loserName = pair ? (pair.a_wins >= pair.b_wins ? pair.b : pair.a) : null;
@@ -271,17 +283,18 @@ function InspectorLot({ d }: { d: LotDetail }) {
         </p>
       </div>
 
-      {d.top_reasons && d.top_reasons.length > 0 && (
+      {reasons.length > 0 && (
         <GlassCard className="px-5 py-4 sm:px-6">
           <h2 className="font-display text-[16px] font-bold text-ink">{tr("Asosiy sabablar")}</h2>
           <ol className="mt-2 grid grid-cols-1 gap-x-6 gap-y-2 lg:grid-cols-3">
-            {d.top_reasons.map((r, i) => {
+            {reasons.map((r, i) => {
               const src = FAMILIES.flatMap((f) => d.signals[f] ?? []).find((c) => c.fired && (c.explanation === r || uz(c.explanation) === uz(r)));
               return (
                 <li key={i} className="flex gap-2.5 text-[14px] leading-snug text-ink-2">
                   <span className="mt-px grid size-5 shrink-0 place-items-center rounded-full bg-primary-soft text-[12px] font-bold text-primary">{i + 1}</span>
                   <span>
-                    <span lang="uz">{uz(r)}</span>
+                    {src && <StrengthBadge strength={strengthOf(src.code)} className="mr-1.5 align-[1px]" />}
+                    <span lang="uz">{maskText(uz(r))}</span>
                     {src && vmRefs(src.vm653).length > 0 && (
                       <span className="ml-1.5 inline-block align-middle">
                         <Vm653Chips list={src.vm653} />
@@ -303,6 +316,8 @@ function InspectorLot({ d }: { d: LotDetail }) {
 
       {/* 2. Family tiles */}
       <FamilyTiles d={d} families={FAMILIES} onPick={pickFamily} />
+
+      {regFirst && <RegistryCompare registry={d.registry} mode="inspector" strength />}
 
       {(d.groups ?? []).slice(0, 1).map((g) => (
         <Link key={g.group_id} to={`/guruh/${g.group_id}`} className="glass no-print flex items-center gap-3 !rounded-[18px] px-4 py-3 lg:hidden">
@@ -400,14 +415,14 @@ function InspectorLot({ d }: { d: LotDetail }) {
         </div>
       </div>
 
-      <RegistryCompare registry={d.registry} mode="inspector" />
+      {!regFirst && <RegistryCompare registry={d.registry} mode="inspector" />}
 
       {/* signal details */}
       <section aria-labelledby="sig-title">
         <h2 id="sig-title" className="mb-3 font-display text-[19px] font-bold text-ink">
           {tr("Signallar tafsiloti")}
         </h2>
-        <SignalDetails d={d} families={FAMILIES} open={open} setOpen={setOpen} inspector hideText={new Set((d.top_reasons ?? []).map((r) => uz(r)))} />
+        <SignalDetails d={d} families={famOrder} open={open} setOpen={setOpen} inspector hideText={new Set((d.top_reasons ?? []).map((r) => uz(r)))} />
       </section>
 
       {/* 4. Decision + audit */}
@@ -527,9 +542,10 @@ const FIRST_STEP: Record<Family, string> = {
 /** One plain-language card: what the board says + the first concrete check. */
 function NextStep({ d, firedFamilies }: { d: LotDetail; firedFamilies: number }) {
   const fams = FAMILIES.filter((f) => familyFired(d, f));
-  const regMatches = d.registry ? d.registry.matches.filter((m) => m.match && ["founder", "director", "address", "phone", "reg_period"].includes(m.field)).length : 0;
+  const regMatches = registryHits(d.registry);
   const firstCard = FAMILIES.flatMap((f) => d.signals[f] ?? []).find((c) => c.fired && c.check_uz);
-  const step = regMatches >= 2
+  const regFired = fired(d.signals.boglanish).some((c) => c.code === "registry_link");
+  const step = regMatches >= 2 || (regFired && regMatches >= 1)
     ? `Reyestrda ${regMatches}/5 maydon mos — g‘olib va zahira affillanganligini tekshiring.`
     : firstCard?.check_uz
       ? uz(firstCard.check_uz)
@@ -544,13 +560,13 @@ function NextStep({ d, firedFamilies }: { d: LotDetail; firedFamilies: number })
       <div className="min-w-0 flex-1">
         <h2 className="font-display text-[17px] font-extrabold text-ink">{tr("Nima qilish kerak")}</h2>
         <p className="mt-1 text-[14.5px] leading-snug text-ink-2" lang="uz">
-          {verdict}
+          {maskText(verdict)}
         </p>
       </div>
       <div className="min-w-0 rounded-2xl bg-[#eef3ff] px-4 py-3 sm:max-w-[46%]">
         <div className="text-[12.5px] font-semibold uppercase tracking-wide text-[#1d47b8]">{tr("Birinchi qadam")}</div>
         <p className="mt-0.5 text-[14.5px] font-semibold leading-snug text-ink" lang="uz">
-          {step}
+          {maskText(step)}
         </p>
       </div>
     </GlassCard>
@@ -558,7 +574,8 @@ function NextStep({ d, firedFamilies }: { d: LotDetail; firedFamilies: number })
 }
 
 function openReport(d: LotDetail) {
-  if (d.report_url) window.open(d.report_url, "_blank", "noopener");
+  // Demo niqobi: the PDF masks company names too (server side, same letters as the page)
+  if (d.report_url) window.open(getMask() ? `${d.report_url}${d.report_url.includes("?") ? "&" : "?"}demo=1` : d.report_url, "_blank", "noopener");
   else window.print();
 }
 
@@ -742,8 +759,8 @@ function CommissionLot({ d }: { d: LotDetail }) {
                 <li key={i} className="flex gap-2.5 rounded-xl bg-white/70 px-3 py-2.5 text-[14px] text-ink-2">
                   <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-hidden />
                   <span>
-                    {label && <b className="text-ink">{uz(label)}: </b>}
-                    {uz(text)}
+                    {label && <b className="text-ink">{maskText(uz(label))}: </b>}
+                    {maskText(uz(text))}
                   </span>
                 </li>
               );

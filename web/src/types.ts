@@ -130,6 +130,18 @@ export interface Methodology {
   metrics?: {
     runtime?: { lots_10k?: number; seconds_10k?: number; full_lots?: number; full_seconds?: number; requirement?: string; passed?: boolean; text?: string };
     synthetic?: { label?: string; precision_at_20?: number; lift_at_20?: number; recall_at_20?: number; text?: string };
+    /** weak labels: lots investigated by @revizor_uzb journalists (inspector payload only) */
+    journalist?: {
+      positives?: number;
+      case_control_registry?: {
+        cases?: number;
+        controls?: number;
+        registry_any_link?: { auc?: number; sensitivity?: number; false_positive_rate?: number };
+        score_without_registry?: { auc?: number };
+        score_with_registry?: { auc?: number };
+        baseline_le2_bidders?: { auc?: number };
+      };
+    };
   };
   limitations?: string[];
   watch_threshold?: number;
@@ -292,7 +304,7 @@ export interface GroupDetail {
   group_id: string;
   kind: GroupKind;
   n_firms: number;
-  firms: { id: string; name: string; lots_out: number; lots_in: number }[];
+  firms: { id: string; name: string; lots_out: number; lots_in: number; net_id?: string | null }[];
   edges: GroupEdge[];
   cycles: string[][];
   total_amount_som: number;

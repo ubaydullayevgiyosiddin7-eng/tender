@@ -39,13 +39,17 @@ export function useMask(): boolean {
 }
 
 let page = "";
-const labels = new Map<string, string>(); // original name -> label
-const norm = (s: string) => s.trim().replace(/\s+/g, " ");
+const labels = new Map<string, string>(); // normalised name -> label
+const raws = new Map<string, string>(); // every raw spelling seen -> label (for maskText)
+/** Quotes and spacing differ between API fields ("TOPO-GEODEZIYA" MCHJ vs TOPO-GEODEZIYA MCHJ): compare without them. */
+const QUOTES = /["'`«»“”„‘’ʻʼ]/g;
+const norm = (s: string) => s.replace(QUOTES, "").trim().replace(/\s+/g, " ").toUpperCase();
 function ensurePage() {
   const p = typeof window !== "undefined" ? window.location.pathname : "";
   if (p !== page) {
     page = p;
     labels.clear();
+    raws.clear();
   }
 }
 const letter = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : `A${i - 25}`);
@@ -53,7 +57,12 @@ const letter = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : `A${i - 25
 /** Register page firms with explicit labels (e.g. ["SADIYA … MCHJ", "Firma A"]). Idempotent. */
 export function registerFirms(pairs: [string, string][]) {
   ensurePage();
-  pairs.forEach(([n, l]) => n && !labels.has(norm(n)) && labels.set(norm(n), l));
+  pairs.forEach(([n, l]) => {
+    if (!n) return;
+    const k = norm(n);
+    if (!labels.has(k)) labels.set(k, l);
+    raws.set(n.trim(), labels.get(k)!);
+  });
 }
 
 export function maskName(name: string | null | undefined): string {
@@ -62,16 +71,33 @@ export function maskName(name: string | null | undefined): string {
   ensurePage();
   const k = norm(name);
   if (!labels.has(k)) labels.set(k, `Firma ${letter(labels.size)}`);
-  return labels.get(k)!;
+  const l = labels.get(k)!;
+  raws.set(name.trim(), l);
+  return l;
 }
 
-/** Replace registered firm names inside free text (API explanations, facts, reasons). */
+/** Legal-form words that may wrap a name in free text: MCHJ "X", "X" MChJ, OOO «X», ЧП X… */
+const FORM = String.raw`(?:MCHJ|MChJ|XK|QK|OK|ICHK|AJ|DUK|YaTT|YTT|OOO|ООО|ЧП|ИП|АО|LLC|Masuliyati cheklangan jamiyati|mas['‘’ʻ]?uliyati cheklangan jamiyati)`;
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const FORM_RE = new RegExp(String.raw`(^|\s)${FORM}(?=\s|$)`, "gi");
+
+/** Replace registered firm names inside free text (API explanations, facts, reasons, evidence). */
 export function maskText(text: string): string {
   if (!on || !text) return text;
   ensurePage();
   let t = text;
-  [...labels.entries()].sort((a, b) => b[0].length - a[0].length).forEach(([n, l]) => {
-    if (n.length >= 3) t = t.split(n).join(l);
-  });
+  // core names (quotes and legal form stripped), longest first, so 'X MCHJ', '"X" MCHJ' and 'MCHJ X' all match
+  const cores = new Map<string, string>();
+  for (const [raw, l] of raws) {
+    const core = raw.replace(QUOTES, " ").replace(FORM_RE, " ").trim().replace(/\s+/g, " ");
+    if (core.length >= 4) cores.set(core, l);
+  }
+  [...cores.entries()]
+    .sort((a, b) => b[0].length - a[0].length)
+    .forEach(([core, l]) => {
+      const body = core.split(" ").map(esc).join(String.raw`[\s"'«»“”‘’]+`);
+      const re = new RegExp(String.raw`(?:${FORM}\s+)?(?:["'«“‘]\s*)?${body}(?:\s*["'»”’])?(?:\s+${FORM})?`, "gi");
+      t = t.replace(re, l);
+    });
   return t;
 }

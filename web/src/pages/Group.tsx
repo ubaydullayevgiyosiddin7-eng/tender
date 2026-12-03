@@ -64,7 +64,7 @@ function GroupLoader({ id }: { id: string }) {
   if (error && !data)
     return error instanceof NotFoundError ? (
       <GlassCard className="mx-auto max-w-lg">
-        <EmptyState title={tr("Guruh topilmadi")} action={<ButtonLink to="/guruhlar">{tr("Guruhlarga qaytish")}</ButtonLink>} />
+        <EmptyState title={tr("Guruh topilmadi")} action={<ButtonLink to="/tarmoq?view=halqalar">{tr("Halqalarga qaytish")}</ButtonLink>} />
       </GlassCard>
     ) : (
       <GlassCard>
@@ -169,8 +169,8 @@ function GroupView({ g }: { g: GroupDetail }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <Link to="/guruhlar" className="inline-flex w-fit items-center gap-1.5 rounded-lg text-[14px] font-semibold text-primary hover:underline">
-        <IconArrowLeft size={16} /> {tr("Guruhlar")}
+      <Link to="/tarmoq?view=halqalar" className="inline-flex w-fit items-center gap-1.5 rounded-lg text-[14px] font-semibold text-primary hover:underline">
+        <IconArrowLeft size={16} /> {tr("Tarmoq · Halqalar")}
       </Link>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,430px)_minmax(0,1fr)]">
         {/* left column */}

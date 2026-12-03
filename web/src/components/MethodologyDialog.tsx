@@ -5,7 +5,8 @@ import { useAsync } from "../lib/useAsync";
 import { FAMILIES, FAMILY } from "../lib/risk";
 import { fmtDec, fmtInt, uz } from "../lib/format";
 import type { Family, Methodology } from "../types";
-import { Button, cx, ErrorState, FamilyGlyph, SkeletonRows } from "./ui";
+import { Button, cx, ErrorState, FamilyGlyph, SkeletonRows, StrengthBadge } from "./ui";
+import { STRENGTH_META, strengthOf, type Strength } from "../lib/strength";
 import { IconCalendar, IconChart, IconChevronDown, IconClock, IconInfo, IconShield, IconX } from "./Icons";
 import { tr } from "../lib/i18n";
 
@@ -14,7 +15,7 @@ const FAMILY_LINE: Record<Family, string> = {
   narx: "Takliflar boshlang‘ich narxga yopishgan yoki narx tushmagan",
   ishtirok: "Firmalar doim birga qatnashadi, biri doim yutqazadi yoki lotni sherigiga uzatadi",
   vaqt: "Takliflar bir necha daqiqa farq bilan topshirilgan",
-  boglanish: "Buyurtmachida bitta firma ustun; IP va telefon — ulanish kerak",
+  boglanish: "G‘olib va zahira reestrda bog‘liq (bir manzil, ta’sischi, telefon); buyurtmachida bitta firma ustun",
 };
 
 /** tr("Qanday hisoblanadi?") (screen8, light). Every number comes from /api/methodology. */
@@ -112,6 +113,7 @@ function Body({ role, onClose }: { role: "inspector" | "commission"; onClose: ()
           <VmCoverage data={data} />
         ) : data ? (
           <div className="flex flex-col gap-4 pb-1">
+            <WhatWorks data={data} insp={insp} />
             <Section
               icon={
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
@@ -140,13 +142,14 @@ function Body({ role, onClose }: { role: "inspector" | "commission"; onClose: ()
               </button>
               {showAll && (
                 <ul className="mt-2 flex flex-col gap-2">
-                  {data.signals.map((s) => (
+                  {[...data.signals].sort((a, b) => ORDER[strengthOf(a.code)] - ORDER[strengthOf(b.code)]).map((s) => (
                     <li key={s.code} className="rounded-2xl border border-white bg-white/70 px-4 py-3 text-[13.5px]">
                       <div className="flex flex-wrap items-baseline gap-x-3">
                         <span style={{ color: FAMILY[s.family]?.color }}>
                           <FamilyGlyph family={s.family} size={14} />
                         </span>
                         <span className="font-semibold text-ink">{s.label}</span>
+                        <StrengthBadge strength={strengthOf(s.code)} />
                         {insp && s.weight !== undefined && <span className="text-[12px] text-muted">og‘irlik {s.weight}</span>}
                         {insp && s.hit_rate && (
                           <span className="ml-auto text-[12px] text-muted tabular">
@@ -200,11 +203,13 @@ function Body({ role, onClose }: { role: "inspector" | "commission"; onClose: ()
                     <span className="block text-[12px] font-semibold text-[#8a5300]">{tr("haqiqiy aniqlik emas")}</span>
                   </ResultTile>
                 )}
-                <ResultTile icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden><path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8-9 9-8-8Z" /><circle cx="8.5" cy="8.5" r="1.4" /></svg>}>
-                  <span className="text-[14px] leading-snug text-ink-2">
-                    {tr("O‘zbekiston yorliqlari:")} <b className="text-ink">{tr("hali yo‘q")}</b> {tr("— uchuvchi loyihada o‘lchanadi")}
-                  </span>
-                </ResultTile>
+                {data.metrics?.journalist?.positives ? (
+                  <ResultTile icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden><path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8-9 9-8-8Z" /><circle cx="8.5" cy="8.5" r="1.4" /></svg>}>
+                    <span className="block text-[13px] text-ink-2">{tr("Haqiqiy holatlar")}</span>
+                    <b className="font-display text-[18px] text-ink">{fmtInt(data.metrics.journalist.positives)} {tr("ta jurnalist loti")}</b>
+                    <span className="block text-[12px] text-muted">{tr("taxminiy yorliq; Qo‘mita qarorlari pilotda ulanadi")}</span>
+                  </ResultTile>
+                ) : null}
               </div>
               {syn?.text && <p className="mt-2 text-[13px] text-muted">{uz(syn.text)}</p>}
             </Section>
@@ -236,6 +241,72 @@ function Body({ role, onClose }: { role: "inspector" | "commission"; onClose: ()
         </p>
       </div>
     </div>
+  );
+}
+
+const ORDER: Record<Strength, number> = { isbotlangan: 0, tekshirilmoqda: 1, zaif: 2 };
+
+/** "Qaysi usul ishlaydi": the honest strength of each method family, numbers from metrics.json. */
+function WhatWorks({ data, insp }: { data: Methodology; insp: boolean }) {
+  const cc = data.metrics?.journalist?.case_control_registry;
+  const n = data.metrics?.journalist?.positives;
+  const pct = (v?: number) => (v === undefined ? "—" : `${fmtDec(v * 100, 0)}%`);
+  const auc = (v?: number) => (v === undefined ? "—" : fmtDec(v, 2));
+  const rows: { k: Strength; title: string; text: ReactNode }[] = [
+    ...(insp
+      ? [
+          {
+            k: "isbotlangan" as const,
+            title: tr("Reestr bog‘liqligi (g‘olib ↔ zahira)"),
+            text: (
+              <>
+                {tr("Bir manzil, ta’sischi, direktor, telefon yoki email (orginfo.uz).")}{" "}
+                <b className="text-ink">
+                  {pct(cc?.registry_any_link?.sensitivity)} {tr("vs")} {pct(cc?.registry_any_link?.false_positive_rate)}
+                </b>{" "}
+                {tr("— jurnalist lotlari va oddiy lotlarda (~20 baravar). Usul @revizor_uzb jurnalistlari holatlarni qanday topishini o‘rganib olingan.")}
+              </>
+            ),
+          },
+        ]
+      : []),
+    {
+      k: "tekshirilmoqda",
+      title: tr("Paket ichidagi qopqoq, QQS anomaliyasi, bir vaqtda topshirish"),
+      text: tr("Bugungi navbatdagi 10 holatni shular to‘ldiradi. Ishlaydi, lekin haqiqiy holatlarda hali tasdiqlanmagan."),
+    },
+    {
+      k: "zaif",
+      title: tr("Narx skrinlari (bezak taklif, narxlar to‘planishi, narx tushmagan)"),
+      text: insp ? (
+        <>
+          {tr("Jurnalist lotlarida yolg‘iz o‘zi deyarli ajratmaydi:")} AUC <b className="text-ink">{auc(cc?.score_without_registry?.auc)}</b>, {tr("reestr bilan")} <b className="text-ink">{auc(cc?.score_with_registry?.auc)}</b>;{" "}
+          {tr("“≤2 ishtirokchi” belgisi")} {auc(cc?.baseline_le2_bidders?.auc)}. {tr("AUC 0,5 — tasodif darajasi.")}
+        </>
+      ) : (
+        tr("Haqiqiy holatlarda deyarli ajratmaydi. Yordamchi belgi sifatida ko‘rsatiladi.")
+      ),
+    },
+  ];
+  return (
+    <Section icon={<IconShield size={24} />} title={tr("Qaysi usul ishlaydi")}>
+      <ul className="flex flex-col gap-2">
+        {rows.map((r) => (
+          <li key={r.k} className="rounded-2xl border border-white bg-white/80 px-4 py-3 shadow-[0_8px_24px_-18px_rgba(25,45,110,0.4)]" style={{ borderLeft: `4px solid ${STRENGTH_META[r.k].dot}` }}>
+            <div className="flex flex-wrap items-center gap-2">
+              <StrengthBadge strength={r.k} />
+              <span className="font-semibold text-ink">{r.title}</span>
+            </div>
+            <p className="mt-1 text-[13.5px] leading-snug text-ink-2">{r.text}</p>
+          </li>
+        ))}
+      </ul>
+      {insp && n ? (
+        <p className="mt-2 text-[12.5px] text-muted">
+          {tr("Tekshirish to‘plami: {n} ta jurnalist loti (taxminiy yorliq) va ularga o‘xshatib tanlangan {c} ta oddiy lot.", { n: fmtInt(n), c: fmtInt(cc?.controls ?? 0) })}
+        </p>
+      ) : null}
+    </Section>
   );
 }
 

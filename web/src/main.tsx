@@ -1,15 +1,13 @@
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Route, Routes } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import "./index.css";
 import { RoleProvider } from "./context/RoleContext";
 import { Layout } from "./components/Layout";
 import Home from "./pages/Home";
 import Queue from "./pages/Queue";
 import { NotFound } from "./pages/Placeholders";
-import GroupsPage from "./pages/Groups";
 import GroupPage from "./pages/Group";
-import TahlilPage from "./pages/Tahlil";
 import DemoRegistry from "./pages/DemoRegistry";
 import LotPage from "./pages/Lot";
 
@@ -26,9 +24,10 @@ createRoot(document.getElementById("root")!).render(
             <Route index element={<Home />} />
             <Route path="navbat" element={<Queue />} />
             <Route path="lot/:lotId" element={<LotPage />} />
-            <Route path="guruhlar" element={<GroupsPage />} />
+            {/* Guruhlar now live inside Tarmoq ("Halqalar"); Tahlil facts moved to Bosh sahifa */}
+            <Route path="guruhlar" element={<Navigate to="/tarmoq?view=halqalar" replace />} />
             <Route path="tarmoq" element={<Suspense fallback={lazyFallback}><TarmoqPage /></Suspense>} />
-            <Route path="tahlil" element={<TahlilPage />} />
+            <Route path="tahlil" element={<Navigate to="/#faktlar" replace />} />
             <Route path="demo/registry" element={<DemoRegistry />} />
             <Route path="guruh/:groupId" element={<GroupPage />} />
             <Route path="*" element={<NotFound />} />

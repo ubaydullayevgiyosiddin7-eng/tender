@@ -122,6 +122,7 @@ export default function NetCanvas({
   centerId,
   labelTop = 15,
   ariaLabel,
+  highlight = null,
 }: {
   data: NetGraph;
   colorMode?: ColorMode;
@@ -130,6 +131,8 @@ export default function NetCanvas({
   centerId?: string;
   labelTop?: number;
   ariaLabel?: string;
+  /** Tarmoq → Halqalar: firms of the chosen ring get an amber halo; the rest is dimmed until hover/selection. */
+  highlight?: Set<string> | null;
 }) {
   const fgRef = useRef<ForceGraphMethods<N, L> | undefined>(undefined);
   const { ref, w, h } = useSize<HTMLDivElement>();
@@ -191,8 +194,16 @@ export default function NetCanvas({
       const n = node as unknown as NetNode & { x: number; y: number };
       if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) return;
       const r = radius(n);
-      const dim = activeSet && !activeSet.has(n.id);
-      ctx.globalAlpha = dim ? 0.15 : 1;
+      const ringOn = !!highlight && highlight.size > 0;
+      const inRing = ringOn && highlight!.has(n.id);
+      const dim = activeSet ? !activeSet.has(n.id) : ringOn && !inRing;
+      ctx.globalAlpha = dim ? (activeSet ? 0.15 : 0.28) : 1;
+      if (inRing) {
+        drawShape(ctx, n.type, n.x, n.y, r + 4 / scale + 3);
+        ctx.lineWidth = 3.2 / scale;
+        ctx.strokeStyle = "#f2a33a";
+        ctx.stroke();
+      }
       if (n.id === selected || n.id === centerId) {
         drawShape(ctx, n.type, n.x, n.y, r + 5 / scale + 2);
         ctx.fillStyle = withAlpha(NET_COLORS.primary, 0.22);
@@ -211,7 +222,7 @@ export default function NetCanvas({
       ctx.stroke();
       const show =
         !dim &&
-        (scale > 2.6 || labelled.has(n.id) || n.id === active || n.id === centerId || (activeSet !== null && activeSet.size <= 15 && activeSet.has(n.id)));
+        (scale > 2.6 || labelled.has(n.id) || inRing || n.id === active || n.id === centerId || (activeSet !== null && activeSet.size <= 15 && activeSet.has(n.id)));
       if (show) {
         const fs = Math.max(12 / scale, 2.5);
         ctx.font = `600 ${fs}px Inter, system-ui, sans-serif`;
@@ -226,7 +237,7 @@ export default function NetCanvas({
       }
       ctx.globalAlpha = 1;
     },
-    [radius, activeSet, selected, centerId, colorMode, labelled, active],
+    [radius, activeSet, selected, centerId, colorMode, labelled, active, highlight],
   );
 
   const area = useCallback(
@@ -254,7 +265,10 @@ export default function NetCanvas({
         nodePointerAreaPaint={area}
         linkColor={(l) => {
           const ty = (l as NetLink).type;
-          if (!activeSet) return edgeColor(ty);
+          if (!activeSet) {
+            if (highlight && highlight.size > 0) return highlight.has(idOf(l.source)) && highlight.has(idOf(l.target)) ? edgeColor(ty, true) : withAlpha(NET_COLORS.faint, 0.12);
+            return edgeColor(ty);
+          }
           const on = idOf(l.source) === active || idOf(l.target) === active;
           return on ? edgeColor(ty, true) : withAlpha(NET_COLORS.faint, 0.08);
         }}

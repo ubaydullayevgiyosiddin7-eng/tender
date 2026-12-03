@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Bid } from "../../types";
 import { fmtDec, fmtInt, fmtSom } from "../../lib/format";
 import { useElementWidth, useReducedMotion } from "../../lib/useAsync";
-import { maskName } from "../../lib/mask";
+import { getMask, maskName } from "../../lib/mask";
 import { tr } from "../../lib/i18n";
 
 type Variant = "inspector" | "commission";
@@ -237,9 +237,12 @@ export function PriceChart({
           .map((b) => (
             <li key={b.firm_id} className="flex min-w-0 items-baseline gap-2">
               <b className="shrink-0 text-ink">{letters.get(b.firm_id)} firma</b>
-              <span className="truncate" title={maskName(b.name)}>
-                {short(maskName(b.name))}
-              </span>
+              {/* Demo niqobi: the letter is the name; no real name in text or tooltip */}
+              {!getMask() && (
+                <span className="truncate" title={maskName(b.name)}>
+                  {short(maskName(b.name))}
+                </span>
+              )}
               {insp && b.is_winner && <span className="shrink-0 rounded-full bg-primary-soft px-1.5 text-[12px] font-semibold text-primary">{tr("g‘olib")}</span>}
               {insp && b.is_reserve && <span className="shrink-0 rounded-full bg-[#eef1f7] px-1.5 text-[12px] font-semibold text-ink-2">{tr("zahira")}</span>}
               {b.price_total !== null && <span className="ml-auto shrink-0 tabular text-muted">{fmtInt(b.price_total)} so‘m</span>}

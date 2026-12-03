@@ -10,6 +10,8 @@ import { MapLegend, UzMap } from "../components/UzMap";
 import { TrendChart } from "../components/TrendChart";
 import { TopQueueRow } from "../components/QueueRows";
 import { DataFlowSection } from "../components/DataFlow";
+import { KeyFactsSection } from "../components/KeyFacts";
+import { MethodologyDialog } from "../components/MethodologyDialog";
 import { RegionPanel } from "../components/RegionPanel";
 import { useLocation } from "react-router";
 import { CommissionHome } from "./CommissionHome";
@@ -23,7 +25,7 @@ export default function Home() {
 
 function KpiLink({ to, label, children }: { to: string; label: string; children: React.ReactNode }) {
   return (
-    <Link to={to} aria-label={label} className="block rounded-[22px] transition-transform hover:-translate-y-0.5">
+    <Link to={to} aria-label={label} className="block h-full rounded-[22px] transition-transform hover:-translate-y-0.5">
       {children}
     </Link>
   );
@@ -32,9 +34,18 @@ function KpiLink({ to, label, children }: { to: string; label: string; children:
 function InspectorHome() {
   const { data, loading, error, reload } = useAsync(() => getOverview("inspector"), []);
   const loc = useLocation();
+  const [methodOpen, setMethodOpen] = useState(false);
   useEffect(() => {
-    if (loc.hash !== "#malumot-oqimi") return;
-    const t = window.setTimeout(() => document.getElementById("malumot-oqimi")?.scrollIntoView({ behavior: "smooth", block: "start" }), 350);
+    const id = loc.hash.slice(1);
+    if (id !== "malumot-oqimi" && id !== "faktlar") return;
+    // the facts block renders after /api/eda arrives: retry briefly until it exists
+    let n = 0;
+    const tick = () => {
+      const el = document.getElementById(id);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      else if (n++ < 12) t = window.setTimeout(tick, 250);
+    };
+    let t = window.setTimeout(tick, 350);
     return () => window.clearTimeout(t);
   }, [loc.hash]);
   useEffect(() => {
@@ -65,14 +76,14 @@ function InspectorHome() {
       </div>
 
       {/* KPI row (below the map on phones) */}
-      <div className="order-2 grid grid-cols-2 gap-3 sm:gap-4 lg:order-1 xl:grid-cols-4 xl:gap-5">
+      <div className="order-2 grid grid-cols-2 items-stretch gap-3 sm:gap-4 lg:order-1 xl:grid-cols-4 xl:gap-5">
         <KpiCard
           icon={<KpiGlyph kind="doc" />}
           title={tr("Bugun yangi bayonnomalar")}
           value={k ? fmtInt(k.new_protocols_today) : "—"}
           badge={
             delta !== null && delta !== undefined ? (
-              <span className="rounded-full bg-[#eef1f7] px-2 py-0.5 text-[13px] font-bold text-ink-2" title={tr("kechagiga nisbatan")}>
+              <span className="whitespace-nowrap rounded-full bg-[#eef1f7] px-2 py-0.5 text-[13px] font-bold text-ink-2" title={tr("kechagiga nisbatan")}>
                 {delta >= 0 ? "↑ +" : "↓ "}
                 {fmtDec(delta, 1)}%
               </span>
@@ -110,7 +121,7 @@ function InspectorHome() {
             value={k ? fmtInt(k.commission_reports) : "—"}
             badge={
               k && k.commission_reports > 0 ? (
-                <span className="rounded-full bg-primary px-2 py-0.5 text-[12px] font-bold text-white shadow-[0_4px_10px_-3px_rgba(31,91,240,0.6)]">
+                <span className="whitespace-nowrap rounded-full bg-primary px-2 py-0.5 text-[12px] font-bold text-white shadow-[0_4px_10px_-3px_rgba(31,91,240,0.6)]">
                   {tr("navbatda")}
                 </span>
               ) : undefined
@@ -192,6 +203,9 @@ function InspectorHome() {
           <EmptyState title={tr("Trend ma’lumoti yo‘q")} />
         )}
       </GlassCard>
+
+      <KeyFactsSection onMethod={() => setMethodOpen(true)} />
+      <MethodologyDialog open={methodOpen} onClose={() => setMethodOpen(false)} />
     </div>
   );
 }

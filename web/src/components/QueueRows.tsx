@@ -7,9 +7,23 @@ import { IconDoc, IconFlag } from "./Icons";
 import { tr } from "../lib/i18n";
 import { AgentChip, isAgentItem } from "./AgentChip";
 
+/** One plain sentence: why a (possibly small) lot ranks high. The score belongs to the whole package. */
+export function whyQueued(item: QueueItem): string | null {
+  const codes = item.signals.map((s) => s.code);
+  const n = item.batch_size && item.batch_size > 1 ? item.batch_size : 0;
+  if (codes.includes("registry_link")) return tr("G‘olib va zahira reestrda bog‘liq");
+  if (codes.includes("within_package_cover"))
+    return n ? tr("{n} lotli paketda zahira hamisha bir firma, narxni tushirmaydi", { n: fmtInt(n) }) : tr("Paketda zahira hamisha bir firma, narxni tushirmaydi");
+  if (codes.includes("vat_anomaly")) return tr("Taklifda QQS g‘ayrioddiy kichik (1% dan kam)");
+  if (codes.includes("near_simultaneous")) return n ? tr("{n} lotli paketda takliflar bir necha daqiqa farq bilan", { n: fmtInt(n) }) : tr("Takliflar bir necha daqiqa farq bilan topshirilgan");
+  if (item.signals[0]) return item.signals[0].label;
+  return null;
+}
+
 /** Compact row for the home tr("Bugungi navbat — top 5") panel. */
 export function TopQueueRow({ item, last }: { item: QueueItem; last?: boolean }) {
   const top = item.signals[0];
+  const why = whyQueued(item);
   return (
     <li>
       <Link
@@ -28,6 +42,11 @@ export function TopQueueRow({ item, last }: { item: QueueItem; last?: boolean })
           <div className="mt-0.5 truncate text-[12.5px] text-muted">
             {regionShort(item.region, item.region_name)} · {fmtSom(item.amount_som)}
           </div>
+          {why && (
+            <div className="mt-0.5 line-clamp-2 text-[12.5px] font-medium leading-snug text-[#1d47b8]" lang="uz">
+              <span className="text-muted">{tr("Nega navbatda:")}</span> {why}
+            </div>
+          )}
         </div>
         {top && <FamilyIcon family={top.family} size={44} />}
       </Link>

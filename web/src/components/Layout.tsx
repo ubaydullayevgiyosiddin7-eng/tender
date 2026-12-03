@@ -5,7 +5,7 @@ import type { Role } from "../types";
 import { cx, DemoPill } from "./ui";
 import { search, type SearchResult } from "../api";
 import { clean } from "../lib/format";
-import { IconChart, IconCheck, IconChevronDown, IconHome, IconList, IconNetwork, IconSearch, IconShield, IconUser, IconUsers } from "./Icons";
+import { IconCheck, IconChevronDown, IconHome, IconList, IconNetwork, IconSearch, IconShield, IconUser, IconUsers } from "./Icons";
 import { setLang, tr, useLang } from "../lib/i18n";
 import { maskName, setMask, useMask } from "../lib/mask";
 
@@ -29,21 +29,27 @@ function Logo() {
   );
 }
 
-function NavItems() {
+/** Inspector: Bosh sahifa · Navbat · Tarmoq. Commission: Bosh sahifa · Lotlarim. Group detail pages belong to Tarmoq. */
+function useNavItems() {
   const { role } = useRole();
+  const loc = useLocation();
   const items =
     role === "inspector"
       ? [
           { to: "/", label: tr("Bosh sahifa"), icon: IconHome, end: true },
           { to: "/navbat", label: tr("Navbat"), icon: IconList },
-          { to: "/guruhlar", label: tr("Guruhlar"), icon: IconUsers },
           { to: "/tarmoq", label: tr("Tarmoq"), icon: IconNetwork },
-          { to: "/tahlil", label: tr("Tahlil"), icon: IconChart },
         ]
       : [
           { to: "/", label: tr("Bosh sahifa"), icon: IconHome, end: true },
           { to: "/navbat", label: tr("Lotlarim"), icon: IconList },
         ];
+  const on = (to: string, isActive: boolean) => isActive || (to === "/tarmoq" && loc.pathname.startsWith("/guruh/"));
+  return { items, on };
+}
+
+function NavItems() {
+  const { items, on } = useNavItems();
   return (
     <nav aria-label={tr("Asosiy menyu")} className="flex items-center gap-1 lg:gap-2">
       {items.map(({ to, label, icon: I, end }) => (
@@ -51,25 +57,17 @@ function NavItems() {
           key={to}
           to={to}
           end={end}
-          aria-label={label}
-          title={label}
           className={({ isActive }) =>
             cx(
-              "relative flex h-11 items-center gap-2 whitespace-nowrap rounded-full text-[15px] font-semibold transition-colors min-[1400px]:px-5",
-              isActive ? "px-4" : "px-3",
-              isActive
+              "relative flex h-11 items-center gap-2 whitespace-nowrap rounded-full px-4 text-[15px] font-semibold transition-colors min-[1400px]:px-5",
+              on(to, isActive)
                 ? "bg-gradient-to-b from-[#2a66ff] to-[#1846d1] text-white shadow-[0_8px_20px_-8px_rgba(31,91,240,0.75)]"
                 : "text-ink-2 hover:bg-white/60 hover:text-ink",
             )
           }
         >
-          {({ isActive }) => (
-            <>
-              <I size={20} />
-              {/* 5 items: below 1400px only the active item keeps its label, the rest are icons (label in title / aria-label) */}
-              <span className={isActive ? undefined : "hidden min-[1400px]:inline"}>{label}</span>
-            </>
-          )}
+          <I size={20} />
+          <span>{label}</span>
         </NavLink>
       ))}
     </nav>
@@ -298,7 +296,7 @@ function RoleSwitcher() {
                 <span>
                   <span className="block text-[14px] font-semibold text-ink">{ROLE_LABEL[r]}</span>
                   <span className="block text-[12px] leading-snug text-muted">
-                    {r === "inspector" ? "Hamma signallar, ball va guruhlar" : tr("Faqat o‘z lotidagi ochiq faktlar, ball yo‘q")}
+                    {r === "inspector" ? tr("Hamma signallar, ball va tarmoq") : tr("Faqat o‘z lotidagi ochiq faktlar, ball yo‘q")}
                   </span>
                 </span>
               </button>
@@ -393,20 +391,7 @@ export function Footer() {
 
 /** Mobile / tablet bottom tab bar (screen10). Hidden on lot pages, which have their own sticky action bar. */
 function TabBar() {
-  const { role } = useRole();
-  const items =
-    role === "inspector"
-      ? [
-          { to: "/", label: tr("Bosh sahifa"), icon: IconHome, end: true },
-          { to: "/navbat", label: tr("Navbat"), icon: IconList },
-          { to: "/guruhlar", label: tr("Guruhlar"), icon: IconUsers },
-          { to: "/tarmoq", label: tr("Tarmoq"), icon: IconNetwork },
-          { to: "/tahlil", label: tr("Tahlil"), icon: IconChart },
-        ]
-      : [
-          { to: "/", label: tr("Bosh sahifa"), icon: IconHome, end: true },
-          { to: "/navbat", label: tr("Lotlarim"), icon: IconList },
-        ];
+  const { items, on } = useNavItems();
   return (
     <nav aria-label={tr("Asosiy menyu (mobil)")} className="no-print glass-strong fixed inset-x-3 bottom-3 z-40 flex gap-1 !rounded-[22px] p-1.5 lg:hidden" style={{ paddingBottom: "max(0.375rem, env(safe-area-inset-bottom))" }}>
       {items.map(({ to, label, icon: I, end }) => (
@@ -417,7 +402,7 @@ function TabBar() {
           className={({ isActive }) =>
             cx(
               "flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-center text-[12px] font-semibold leading-tight transition-colors",
-              isActive ? "bg-gradient-to-b from-[#2a66ff] to-[#1846d1] text-white shadow-[0_8px_18px_-8px_rgba(31,91,240,0.8)]" : "text-ink-2 hover:bg-white/70",
+              on(to, isActive) ? "bg-gradient-to-b from-[#2a66ff] to-[#1846d1] text-white shadow-[0_8px_18px_-8px_rgba(31,91,240,0.8)]" : "text-ink-2 hover:bg-white/70",
             )
           }
         >

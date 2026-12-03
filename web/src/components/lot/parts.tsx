@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { maskName } from "../../lib/mask";
+import { maskName, maskText } from "../../lib/mask";
+import { strengthOf } from "../../lib/strength";
 import { Link, useNavigate } from "react-router";
 import type { AuditEntry, Family, LotDetail, PairHistory, SignalCard } from "../../types";
 import { FAMILY } from "../../lib/risk";
 import { evidenceLines, familyFired, familyValue } from "../../lib/evidence";
 import { fmtDateDots, fmtTime, uz } from "../../lib/format";
-import { cx, FamilyGlyph, GlassCard } from "../ui";
+import { cx, FamilyGlyph, GlassCard, StrengthBadge } from "../ui";
 import { IconChevronDown, IconInfo } from "../Icons";
 import { tr } from "../../lib/i18n";
 
@@ -144,9 +145,10 @@ export function SignalDetails({ d, families, open, setOpen, inspector, hideText 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span className="font-semibold text-ink">{c.label}</span>
                       <StatusChip fired={c.fired} applicable={c.applicable} inspector={inspector} />
+                      {c.fired && <StrengthBadge strength={strengthOf(c.code)} />}
                       {inspector && c.weight !== undefined && c.fired && <span className="ml-auto text-[12px] text-muted tabular">og‘irlik {c.weight}</span>}
                     </div>
-                    {c.fired && !hideText?.has(uz(c.explanation)) && <p className="mt-1 text-[14px] text-ink-2" lang="uz">{uz(c.explanation)}</p>}
+                    {c.fired && !hideText?.has(uz(c.explanation)) && <p className="mt-1 text-[14px] text-ink-2" lang="uz">{maskText(uz(c.explanation))}</p>}
                     {c.fired && hideText?.has(uz(c.explanation)) && <p className="mt-1 text-[13px] text-muted">{tr("Izoh — “Asosiy sabablar” da.")}</p>}
                     {c.fired && <CheckLine text={c.check_uz} />}
                     {c.fired && vmRefs(c.vm653).length > 0 && (
@@ -157,7 +159,7 @@ export function SignalDetails({ d, families, open, setOpen, inspector, hideText 
                     {c.fired &&
                       evidenceLines(c).map((l) => (
                         <p key={l} className="text-[13px] text-muted tabular">
-                          {l}
+                          {maskText(l)}
                         </p>
                       ))}
                     <p className="mt-1 text-[13px] text-muted">{uz(c.definition)}</p>
@@ -175,7 +177,7 @@ export function SignalDetails({ d, families, open, setOpen, inspector, hideText 
                         <span className="font-semibold text-ink-2">{k.label}</span>
                         <span className="rounded-full bg-[#eef1f7] px-2 py-0.5 text-[11.5px] font-semibold text-muted">{tr("ulanish kerak")}</span>
                       </div>
-                      <p className="mt-1 text-[13px] text-muted">{uz(k.explanation)}</p>
+                      <p className="mt-1 text-[13px] text-muted">{maskText(uz(k.explanation))}</p>
                       <p className="mt-0.5 text-[13px] text-ink-2">{tr("IP, ta’sischi, qarindoshlik — integratsiya bilan ochiladi")}</p>
                     </li>
                   ))}
@@ -284,7 +286,7 @@ export function AuditLog({ entries }: { entries: AuditEntry[] }) {
                   {fmtDateDots(e.at)} {fmtTime(e.at)}
                 </span>
               </div>
-              {e.reason && <p className="mt-0.5 text-ink-2">{uz(e.reason)}</p>}
+              {e.reason && <p className="mt-0.5 text-ink-2">{maskText(uz(e.reason))}</p>}
             </li>
           ))}
         </ul>
@@ -330,7 +332,7 @@ export function CheckLine({ text }: { text?: string }) {
         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
       </span>
       <span>
-        <b className="text-ink">{tr("Tekshirish:")}</b> <span lang="uz">{uz(text)}</span>
+        <b className="text-ink">{tr("Tekshirish:")}</b> <span lang="uz">{maskText(uz(text))}</span>
       </span>
     </p>
   );

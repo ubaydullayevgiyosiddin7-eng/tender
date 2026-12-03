@@ -2,13 +2,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useRole } from "../context/RoleContext";
-import { getNetEgo, getNetNode, getNetwork, NotFoundError, type NetEdgeType, type NetGraph, type NetLevel, type NetNodeType, type NetProfile } from "../api";
+import { getGroup, getGroups, getNetEgo, getNetNode, getNetwork, NotFoundError, type NetEdgeType, type NetGraph, type NetLevel, type NetNodeType, type NetProfile } from "../api";
 import { useAsync } from "../lib/useAsync";
 import { clean, fmtDateDots, fmtDec, fmtInt, fmtPct, fmtSom } from "../lib/format";
 import { maskName, maskText, useMask } from "../lib/mask";
 import { tr } from "../lib/i18n";
 import { Button, ButtonLink, cx, EmptyState, ErrorState, GlassCard, SkeletonRows } from "../components/ui";
 import { IconArrowLeft, IconArrowRight, IconInfo, IconNetwork, IconShield, IconX } from "../components/Icons";
+import { RingsView } from "../components/RingsView";
+import { KIND_LABEL } from "./Group";
 import NetCanvas, { clusterColor, EDGE_DASH, EDGE_LABEL, edgeColor, NET_COLORS, TYPE_LABEL, type ColorMode } from "../components/NetCanvas";
 
 export const CREDIT = "Tarmoq tahlili: NeoTech (Risk)";
@@ -350,6 +352,12 @@ function TarmoqInspector() {
   const mode: ColorMode = sp.get("rang") === "signal" ? "risk" : "cluster";
   const egoId = sp.get("ego");
   const depth: 1 | 2 = sp.get("daraja") === "2" ? 2 : 1;
+  const view: "graf" | "halqalar" = sp.get("view") === "halqalar" ? "halqalar" : "graf";
+  const ringId = sp.get("halqa");
+  const groupsCount = useAsync(() => getGroups(), []).data?.length;
+  // highlighted ring: its firms' network ids (only on the graph view)
+  const ring = useAsync(() => (ringId && view === "graf" ? getGroup(ringId) : Promise.resolve(null)), [ringId, view]);
+  const ringIds = useMemo(() => (ring.data ? new Set(ring.data.firms.map((f) => f.net_id).filter((x): x is string => !!x)) : null), [ring.data]);
   const [selected, setSelected] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const narrow = typeof window !== "undefined" && window.innerWidth < 640;
@@ -377,7 +385,7 @@ function TarmoqInspector() {
   );
 
   // Demo niqobi: rename supplier labels before they reach the canvas.
-  const view = useMemo<NetGraph | null>(() => {
+  const graph = useMemo<NetGraph | null>(() => {
     if (!data) return null;
     if (!masked) return data;
     return { ...data, nodes: data.nodes.map((n) => ({ ...n, label: show(n.type, n.label, true) })) };
@@ -388,11 +396,11 @@ function TarmoqInspector() {
   const presentTypes = useMemo(() => new Set((data?.nodes ?? []).map((n) => n.type)), [data]);
   const topSignals = useMemo(
     () =>
-      (view?.nodes ?? [])
+      (graph?.nodes ?? [])
         .filter((n) => n.risk_level === "qizil" && (n.type === "supplier" || n.type === "customer"))
         .sort((a, b) => (b.red_lots ?? 0) - (a.red_lots ?? 0) || b.risk_score - a.risk_score)
         .slice(0, 6),
-    [view],
+    [graph],
   );
 
   // on phones the panel sits under the graph: bring it into view on selection
@@ -405,12 +413,17 @@ function TarmoqInspector() {
     setSelected(id);
   };
   const closeEgo = () => {
-    set({ ego: null, daraja: null });
+    set({ ego: null, daraja: null, halqa: null });
+    setSelected(null);
+  };
+  const showRing = (groupId: string, center: string) => {
+    set({ view: null, ego: center, daraja: null, halqa: groupId });
     setSelected(null);
   };
 
   const unavailable = data && data.available === false;
   const m = data?.metrics;
+  const ringShown = ringIds && view === "graf" ? (data?.nodes ?? []).filter((n) => ringIds.has(n.id)).length : 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -429,6 +442,52 @@ function TarmoqInspector() {
           {CREDIT}
         </span>
       </header>
+
+      {/* Graf | Halqalar (the former Guruhlar page) */}
+      <div role="tablist" aria-label={tr("Tarmoq ko‘rinishi")} className="flex w-full gap-1 rounded-2xl border border-white bg-white/60 p-1 sm:w-fit">
+        {(
+          [
+            ["graf", tr("Graf"), null],
+            ["halqalar", tr("Halqalar"), groupsCount ?? null],
+          ] as const
+        ).map(([v, label, n]) => (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            aria-selected={view === v}
+            onClick={() => set(v === "halqalar" ? { view: "halqalar" } : { view: null, ...(egoId ? {} : { halqa: null }) })}
+            className={cx(
+              "inline-flex h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-[14px] px-5 text-[15px] font-semibold transition-colors sm:flex-none",
+              view === v ? "bg-gradient-to-b from-[#2a66ff] to-[#1846d1] text-white shadow-[0_8px_18px_-8px_rgba(31,91,240,0.75)]" : "text-ink-2 hover:bg-white/70 hover:text-ink",
+            )}
+          >
+            {label}
+            {n != null && <span className={cx("rounded-full px-2 text-[12.5px] tabular", view === v ? "bg-white/25" : "bg-white text-muted")}>{fmtInt(n)}</span>}
+          </button>
+        ))}
+      </div>
+
+      {view === "halqalar" ? (
+        <RingsView selected={ringId} onSelect={(id) => set({ halqa: id })} onShowInGraph={showRing} />
+      ) : (
+      <>
+      {ringId && (
+        <div className="glass flex flex-wrap items-center gap-x-3 gap-y-2 !rounded-[18px] border-l-4 !border-l-amber px-4 py-3" role="status">
+          <span className="size-3.5 shrink-0 rounded-full border-[3px] border-amber bg-white" aria-hidden />
+          <p className="min-w-0 flex-1 text-[14px] text-ink-2">
+            <b className="text-ink">Guruh {ringId}</b>
+            {ring.data && <> · {KIND_LABEL[ring.data.kind] ?? ring.data.kind}</>}
+            {ring.data && data && <> · {tr("grafda {a} / {b} firma ajratilgan", { a: ringShown, b: ring.data.firms.length })}</>}
+          </p>
+          <Link to={`/guruh/${encodeURIComponent(ringId)}`} className="inline-flex h-10 items-center gap-1 rounded-full bg-white/80 px-3.5 text-[13.5px] font-semibold text-primary hover:bg-white">
+            {tr("Batafsil")} <IconArrowRight size={15} />
+          </Link>
+          <Button variant="ghost" className="h-10" onClick={() => set({ view: "halqalar" })}>
+            <IconArrowLeft size={15} /> {tr("Halqalarga qaytish")}
+          </Button>
+        </div>
+      )}
 
       {/* filters */}
       <GlassCard className="no-scrollbar flex items-center gap-2 overflow-x-auto p-3 sm:flex-wrap sm:p-4">
@@ -523,7 +582,7 @@ function TarmoqInspector() {
                   <ErrorState message={error.message} onRetry={reload} />
                 )}
               </div>
-            ) : !view ? (
+            ) : !graph ? (
               <div className="absolute inset-0 grid place-items-center" role="status" aria-live="polite">
                 <div className="flex flex-col items-center gap-3 text-[14px] text-muted">
                   <div className="skeleton size-24 !rounded-full" />
@@ -542,7 +601,7 @@ function TarmoqInspector() {
                   }
                 />
               </div>
-            ) : view.nodes.length === 0 ? (
+            ) : graph.nodes.length === 0 ? (
               <div className="absolute inset-0 grid place-items-center">
                 <EmptyState
                   title={tr("Bu filtrlar bo‘yicha tugun topilmadi")}
@@ -556,7 +615,7 @@ function TarmoqInspector() {
               </div>
             ) : (
               <div className={cx("absolute inset-0 transition-opacity", loading && "opacity-60")}>
-                <NetCanvas data={view} colorMode={mode} selected={selected} onSelect={setSelected} centerId={egoId ? data?.center : undefined} labelTop={narrow ? 5 : egoId ? 12 : 15} />
+                <NetCanvas data={graph} colorMode={mode} selected={selected} onSelect={setSelected} centerId={egoId ? data?.center : undefined} labelTop={narrow ? 5 : egoId ? 12 : 15} highlight={ringIds} />
               </div>
             )}
           </div>
@@ -599,6 +658,11 @@ function TarmoqInspector() {
                 </span>
               </>
             )}
+            {ringIds && (
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden className="size-3.5 rounded-full border-[3px] border-amber bg-white" /> {tr("tanlangan halqa")}
+              </span>
+            )}
             <span className="text-muted">{tr("Kattalik — lotlar soni")}</span>
           </div>
         </GlassCard>
@@ -621,7 +685,7 @@ function TarmoqInspector() {
                     </p>
                   </div>
                 </div>
-                {!view ? (
+                {!graph ? (
                   <SkeletonRows n={4} h={40} />
                 ) : topSignals.length > 0 ? (
                   <section>
@@ -654,6 +718,8 @@ function TarmoqInspector() {
           </GlassCard>
         </aside>
       </div>
+      </>
+      )}
     </div>
   );
 }

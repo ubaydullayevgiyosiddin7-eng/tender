@@ -1,8 +1,9 @@
 import type { Registry, RegistryFirm, RegistryMatch } from "../../types";
 import { fmtDateDots, uz } from "../../lib/format";
 import { tr } from "../../lib/i18n";
-import { getMask, maskName } from "../../lib/mask";
-import { cx } from "../ui";
+import { getMask, maskName, maskText } from "../../lib/mask";
+import { cx, StrengthBadge } from "../ui";
+import { registryRows } from "../../lib/evidence";
 import { IconBuilding } from "../Icons";
 
 /** Rows compared side by side (5 core fields). Person names are never shown. */
@@ -29,12 +30,12 @@ function cellText(row: (typeof ROWS)[number], f: RegistryFirm, m?: RegistryMatch
  * G'olib vs Zahira from the open registry (orginfo.uz).
  * Inspector only: Bog'liqlik (link) signals are never shown to the commission role (API strips `registry` there).
  */
-export function RegistryCompare({ registry, mode }: { registry: Registry | null | undefined; mode: "inspector" | "facts" }) {
+export function RegistryCompare({ registry, mode, strength }: { registry: Registry | null | undefined; mode: "inspector" | "facts"; strength?: boolean }) {
   if (!registry || !registry.winner || !registry.reserve)
     return mode === "inspector" ? <p className="px-1 text-[13.5px] text-muted">{tr("Reyestr tekshiruvi: ma’lumot hali yo‘q")}</p> : null;
-  const byField = new Map(registry.matches.map((m) => [m.field, m]));
+  const byField = registryRows(registry) as Map<string, RegistryMatch>;
   const matched = ROWS.filter((r) => byField.get(r.field)?.match).length;
-  const extra = registry.matches.filter((m) => m.match && !ROWS.some((r) => r.field === m.field));
+  const extra = registry.matches.filter((m) => m.match && !ROWS.some((r) => r.field === m.field) && !byField.has(m.field));
   const insp = mode === "inspector";
   // mobile: matched fields first
   const ordered = [...ROWS].sort((a, b) => Number(!!byField.get(b.field)?.match) - Number(!!byField.get(a.field)?.match));
@@ -100,6 +101,7 @@ export function RegistryCompare({ registry, mode }: { registry: Registry | null 
           {matched}/5 {tr("maydon mos")}
         </span>
         {insp && matched >= 2 && <span className="rounded-full bg-[#fdecea] px-2.5 py-0.5 text-[13px] font-bold text-[#b2392b]">{tr("tekshiruvga tavsiya")}</span>}
+        {insp && strength && <StrengthBadge strength="isbotlangan" />}
       </div>
 
       {/* desktop: two aligned cards */}
@@ -139,7 +141,7 @@ export function RegistryCompare({ registry, mode }: { registry: Registry | null 
             .map((m) => (
               <li key={m.field} className="flex gap-2">
                 <span className={cx("mt-1.5 size-1.5 shrink-0 rounded-full", insp ? "bg-[#f2a33a]" : "bg-primary")} aria-hidden />
-                {uz(m.detail_uz)}
+                {maskText(uz(m.detail_uz))}
               </li>
             ))}
         </ul>

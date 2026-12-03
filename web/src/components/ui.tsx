@@ -5,6 +5,7 @@ import { FAMILY } from "../lib/risk";
 import { dataSource } from "../api";
 import { IconClock, IconCoins, IconCycle, IconLink, IconRefresh } from "./Icons";
 import { tr } from "../lib/i18n";
+import { STRENGTH_META, type Strength } from "../lib/strength";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 export { cx };
@@ -208,25 +209,34 @@ export function KpiCard({
   className?: string;
 }) {
   return (
-    <GlassCard className={cx("relative flex min-h-[112px] flex-col items-start gap-1 overflow-hidden px-3.5 py-3.5 sm:flex-row sm:gap-3.5 sm:px-6 sm:py-4", className)}>
+    <GlassCard className={cx("relative flex h-full min-h-[112px] flex-col items-start gap-1 overflow-hidden px-3.5 py-3.5 sm:flex-row sm:gap-3.5 sm:px-6 sm:py-4", className)}>
       <div className="-mb-1 mt-0.5 shrink-0 origin-top-left scale-[0.8] sm:mb-0 sm:scale-100">{icon}</div>
-      <div className="relative z-10 min-w-0 flex-1">
-        <div className="text-[14px] font-semibold leading-tight text-ink-2 sm:text-[16px]">{title}</div>
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col self-stretch">
+        {/* title slot is always 2 lines tall, so the numbers of all cards share one baseline */}
+        <div className="line-clamp-2 text-[14px] font-semibold leading-tight text-ink-2 sm:min-h-[2.5em] sm:text-[16px]">{title}</div>
         {loading ? (
           <div className="skeleton mt-3 h-9 w-28" />
         ) : (
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <KpiValue value={value} />
-            {badge}
+            {/* cards without a delta keep an empty badge-sized placeholder of the same height */}
+            {badge ?? (
+              <span className="invisible rounded-full px-2 py-0.5 text-[13px] font-bold" aria-hidden>
+                ·
+              </span>
+            )}
           </div>
         )}
-        {sub && !loading && <div className="mt-1.5 text-[12px] leading-snug text-muted sm:text-[13px] [text-shadow:0_0_6px_#fff,0_0_2px_#fff]">{sub}</div>}
-      </div>
-      {spark && !loading && (
-        <div className="pointer-events-none hidden shrink-0 self-end opacity-70 sm:block">
-          <Sparkline values={spark} color={sparkColor} width={84} height={38} />
+        {/* caption + sparkline row sits at the bottom of every card */}
+        <div className="mt-auto flex items-end justify-between gap-2 pt-1.5">
+          <div className="min-h-[1.375em] min-w-0 text-[12px] leading-snug text-muted sm:text-[13px] [text-shadow:0_0_6px_#fff,0_0_2px_#fff]">{!loading && sub}</div>
+          {spark && !loading && (
+            <div className="pointer-events-none hidden shrink-0 opacity-70 sm:block">
+              <Sparkline values={spark} color={sparkColor} width={72} height={32} />
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </GlassCard>
   );
 }
@@ -294,6 +304,22 @@ export function KpiGlyph({ kind }: { kind: "doc" | "users" | "coins" | "bell" })
         </>
       )}
     </svg>
+    </span>
+  );
+}
+
+/* ---------------- Method strength badge (lib/strength.ts) ---------------- */
+export function StrengthBadge({ strength, className }: { strength: Strength; className?: string }) {
+  const m = STRENGTH_META[strength];
+  return (
+    <span
+      className={cx("inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11.5px] font-semibold leading-tight", className)}
+      style={{ background: m.bg, color: m.ink }}
+      title={tr(m.hint)}
+    >
+      <span className="size-1.5 rounded-full" style={{ background: m.dot }} aria-hidden />
+      {tr(m.label)}
+      <span className="sr-only">: {tr(m.hint)}</span>
     </span>
   );
 }
