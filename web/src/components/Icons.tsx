@@ -183,3 +183,12 @@ export const IconExternal = ({ size, ...r }: P) => (
     <path d="M14 4h6v6M20 4l-9 9M18 14v4.5A1.5 1.5 0 0 1 16.5 20h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10" />
   </svg>
 );
+export const IconNetwork = ({ size, ...r }: P) => (
+  <svg {...base(size, r)}>
+    <circle cx="12" cy="5" r="2.2" />
+    <circle cx="5" cy="18" r="2.2" />
+    <circle cx="19" cy="18" r="2.2" />
+    <circle cx="12" cy="12.5" r="1.6" />
+    <path d="M12 7.2v3.7M10.7 13.6 6.6 16.6M13.3 13.6l4.1 3M7.2 18h9.6" />
+  </svg>
+);

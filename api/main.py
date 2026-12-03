@@ -43,6 +43,11 @@ app = FastAPI(title="Risk API", version="1.0",
 app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:4400", "http://localhost:4400"],
                    allow_methods=["*"], allow_headers=["*"])
 
+# Tarmoq tahlili: NeoTech (Risk) — /api/network, /api/network/ego/{id}, /api/network/node/{id} (faqat inspektor)
+from app.api.network import router as network_router, warm as network_warm  # noqa: E402
+
+app.include_router(network_router)
+
 
 # ====================================================================== ma'lumot
 def _clean(v):
@@ -1204,4 +1209,5 @@ def warm_up():
 
 @app.on_event("startup")
 def _startup():
+    threading.Thread(target=network_warm, name="network-warm", daemon=True).start()
     warm_up()

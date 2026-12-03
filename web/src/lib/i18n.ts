@@ -58,6 +58,7 @@ const RU: Record<string, string> = {
   Guruhlar: "Группы",
   Lotlarim: "Мои лоты",
   Tahlil: "Аналитика",
+  Tarmoq: "Сеть",
   "Asosiy menyu": "Главное меню",
   "Asosiy menyu (mobil)": "Главное меню (моб.)",
   "Asosiy mazmunga o‘tish": "Перейти к содержимому",

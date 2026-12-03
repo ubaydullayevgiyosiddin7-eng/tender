@@ -425,3 +425,148 @@ export function getMethodologyCached(role: Role): Promise<Methodology> {
   return methodologyCache.p;
 }
 
+
+/* ---------------- /api/network (inspector only) — Tarmoq tahlili: NeoTech (Risk) ---------------- */
+export type NetNodeType = "supplier" | "customer" | "category" | "region";
+export type NetEdgeType = "contract" | "cobid" | "handoff" | "sells" | "located";
+export type NetLevel = "qizil" | "yashil";
+
+export interface NetNode {
+  id: string;
+  type: NetNodeType;
+  label: string;
+  stir?: string | null;
+  risk_score: number;
+  risk_level: NetLevel;
+  /** Louvain community id: descriptive only ("jamoa"), never a finding. */
+  cluster: number;
+  size: number;
+  pagerank: number;
+  betweenness: number;
+  lots?: number;
+  red_lots?: number;
+  contract_amount?: number;
+  region?: string | null;
+  masked?: boolean;
+  is_center?: boolean;
+}
+
+export interface NetLink {
+  source: string;
+  target: string;
+  type: NetEdgeType;
+  weight: number;
+  count?: number;
+  amount?: number;
+  red?: number;
+  jaccard?: number | null;
+  never_beat?: boolean;
+}
+
+export interface NetGraph {
+  nodes: NetNode[];
+  links: NetLink[];
+  metrics: { nodes: number; edges: number; clusters: number; density: number; total_nodes?: number; total_edges?: number; total_clusters?: number };
+  /** false when the graph files are not loaded on the server */
+  available?: boolean;
+  truncated?: boolean;
+  center?: string;
+  depth?: number;
+  disclaimer?: string;
+  credit?: string;
+}
+
+export interface NetPartner {
+  id: string;
+  type: NetNodeType;
+  label: string;
+  weight: number;
+  edge_type: NetEdgeType;
+  risk_level?: NetLevel;
+  count?: number;
+  amount?: number;
+  cluster?: number;
+  direction?: "in" | "out";
+  jaccard?: number | null;
+  never_beat?: boolean;
+}
+
+export interface NetProfile {
+  id: string;
+  type: NetNodeType;
+  type_uz?: string;
+  label: string;
+  stir?: string | null;
+  risk_score: number;
+  risk_level: NetLevel;
+  cluster: number;
+  masked?: boolean;
+  region?: string | null;
+  metrics: {
+    pagerank?: number | null;
+    betweenness?: number | null;
+    pagerank_pct?: number | null;
+    degree?: number;
+    weighted_degree?: number | null;
+    lots?: number;
+    lots_etender?: number;
+    contract_amount?: number | null;
+    red_lots?: number;
+    scored_lots?: number;
+    red_share?: number | null;
+    handoffs?: number;
+    protocol_bids?: number;
+    protocol_wins?: number;
+  };
+  radar: { axis: string; key: string; value: number; hint?: string }[];
+  partners: NetPartner[];
+  nearest_clusters: { cluster: number; size: number; shared_links: number }[];
+  cluster_info?: { size: number; red_share: number | null; density: number | null; total_amount: number | null } | null;
+  timeline: { month: string; amount: number | null; lots: number; red: number }[];
+  last_lots: { lot_id: string; title: string; date: string | null; amount_som: number | null; score: number | null; counterparty: string | null }[];
+  signals: { key: string; value: number | null; text: string }[];
+  explanations: string[];
+  disclaimer?: string;
+  credit?: string;
+}
+
+export interface NetFilters {
+  types: NetNodeType[];
+  risk: "all" | NetLevel;
+  min_weight: number;
+}
+
+const EMPTY_NET: NetGraph = { nodes: [], links: [], metrics: { nodes: 0, edges: 0, clusters: 0, density: 0 }, available: false };
+
+/** Overview graph. Offline (no API) -> empty graph with available=false; the page explains it. mask=1 always. */
+export function getNetwork(f: NetFilters): Promise<NetGraph> {
+  const path = `/api/network${qs({ role: "inspector", types: f.types.join(","), risk: f.risk, min_weight: f.min_weight > 1 ? f.min_weight : undefined, limit_nodes: 300, mask: 1 })}`;
+  return withFallback<NetGraph>(path, () => clone(EMPTY_NET));
+}
+
+async function getLive<T>(path: string, notFound: string): Promise<T> {
+  if (!(await apiAvailable())) {
+    setSource("mock");
+    throw new NotReadyError("API ulanmagan: tarmoq faqat jonli ma’lumotda ishlaydi");
+  }
+  let res: Response;
+  try {
+    res = await fetch(path, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "TimeoutError") throw new Error("API javob bermadi. Qayta urinib ko‘ring.");
+    throw e;
+  }
+  if (res.status === 404) throw new NotFoundError(notFound);
+  if (res.status === 204 || res.headers.get("x-risk-offline")) throw new NotReadyError("API ulanmagan");
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  setSource("api");
+  return (await res.json()) as T;
+}
+
+export function getNetNode(id: string): Promise<NetProfile> {
+  return getLive<NetProfile>(`/api/network/node/${encodeURIComponent(id)}${qs({ role: "inspector", mask: 1 })}`, "Tarmoqda bunday tugun topilmadi");
+}
+
+export function getNetEgo(id: string, depth: 1 | 2): Promise<NetGraph> {
+  return getLive<NetGraph>(`/api/network/ego/${encodeURIComponent(id)}${qs({ role: "inspector", depth, limit_nodes: 160, mask: 1 })}`, "Tarmoqda bunday tugun topilmadi");
+}
