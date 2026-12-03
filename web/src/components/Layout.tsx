@@ -5,7 +5,7 @@ import type { Role } from "../types";
 import { cx, DemoPill } from "./ui";
 import { search, type SearchResult } from "../api";
 import { clean } from "../lib/format";
-import { IconChart, IconCheck, IconChevronDown, IconHome, IconList, IconSearch, IconShield, IconUser, IconUsers } from "./Icons";
+import { IconChart, IconCheck, IconChevronDown, IconHome, IconList, IconNetwork, IconSearch, IconShield, IconUser, IconUsers } from "./Icons";
 import { setLang, tr, useLang } from "../lib/i18n";
 import { maskName, setMask, useMask } from "../lib/mask";
 
@@ -37,6 +37,7 @@ function NavItems() {
           { to: "/", label: tr("Bosh sahifa"), icon: IconHome, end: true },
           { to: "/navbat", label: tr("Navbat"), icon: IconList },
           { to: "/guruhlar", label: tr("Guruhlar"), icon: IconUsers },
+          { to: "/tarmoq", label: tr("Tarmoq"), icon: IconNetwork },
           { to: "/tahlil", label: tr("Tahlil"), icon: IconChart },
         ]
       : [
@@ -50,17 +51,25 @@ function NavItems() {
           key={to}
           to={to}
           end={end}
+          aria-label={label}
+          title={label}
           className={({ isActive }) =>
             cx(
-              "relative flex h-11 items-center gap-2 whitespace-nowrap rounded-full px-4 text-[15px] font-semibold transition-colors lg:px-5",
+              "relative flex h-11 items-center gap-2 whitespace-nowrap rounded-full text-[15px] font-semibold transition-colors min-[1400px]:px-5",
+              isActive ? "px-4" : "px-3",
               isActive
                 ? "bg-gradient-to-b from-[#2a66ff] to-[#1846d1] text-white shadow-[0_8px_20px_-8px_rgba(31,91,240,0.75)]"
                 : "text-ink-2 hover:bg-white/60 hover:text-ink",
             )
           }
         >
-          <I size={20} />
-          <span>{label}</span>
+          {({ isActive }) => (
+            <>
+              <I size={20} />
+              {/* 5 items: below 1400px only the active item keeps its label, the rest are icons (label in title / aria-label) */}
+              <span className={isActive ? undefined : "hidden min-[1400px]:inline"}>{label}</span>
+            </>
+          )}
         </NavLink>
       ))}
     </nav>
@@ -391,6 +400,7 @@ function TabBar() {
           { to: "/", label: tr("Bosh sahifa"), icon: IconHome, end: true },
           { to: "/navbat", label: tr("Navbat"), icon: IconList },
           { to: "/guruhlar", label: tr("Guruhlar"), icon: IconUsers },
+          { to: "/tarmoq", label: tr("Tarmoq"), icon: IconNetwork },
           { to: "/tahlil", label: tr("Tahlil"), icon: IconChart },
         ]
       : [
@@ -406,7 +416,7 @@ function TabBar() {
           end={end}
           className={({ isActive }) =>
             cx(
-              "flex h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-[12.5px] font-semibold transition-colors",
+              "flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-center text-[12px] font-semibold leading-tight transition-colors",
               isActive ? "bg-gradient-to-b from-[#2a66ff] to-[#1846d1] text-white shadow-[0_8px_18px_-8px_rgba(31,91,240,0.8)]" : "text-ink-2 hover:bg-white/70",
             )
           }
