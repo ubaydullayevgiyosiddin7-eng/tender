@@ -760,3 +760,87 @@ interface Registry {
 - `case_control_registry`:
   `{cases, controls, registry_any_link:{auc, sensitivity, false_positive_rate}, score_without_registry:{auc},
   score_with_registry:{auc}, baseline_le2_bidders:{auc, note}}`.
+
+### 14. Agent jurnali: NeoTech "jurnalist usuli" agenti (v2.9)
+
+**Manba.** NeoTech tomonida e'lon qilinadigan ikki ochiq JSON (`agent-feed` shoxchasi): `agent_feed.json`
+(`{meta, events[]}`) va `agent_cases.json` (`{meta, cases[]}`). Agent **qayta o'ynatish** rejimida ishlaydi
+(keshdagi lotlar, saytlarga jonli yuklama yo'q). Kredit: "Risk AI agent: NeoTech".
+- Backend (`app/api/agent_feed.py`) ikkalasini ishga tushishda va har 5 daqiqada fon oqimida yuklaydi (timeout 8 s).
+  Natija xotirada va `app/data/agent/*.json` da saqlanadi; tarmoq bo'lmasa shu (repodagi) nusxalar ishlatiladi.
+  `RISK_AGENT_OFFLINE=1` — faqat repodagi nusxa; `RISK_AGENT_FEED_URL` / `RISK_AGENT_CASES_URL` — manzilni almashtirish.
+- **Maxfiylik.** Shaxs ismi (… o'g'li / qizi / -ovich / -ovna) yoki JShShIR ga o'xshagan maydon olib tashlanadi;
+  yakka tadbirkor faqat `YTT-xxxxxx`; jismoniy shaxs STIR i (4–6 bilan boshlanadigan 9 xona) va unga havola chiqmaydi.
+  Hisob `meta.privacy = {dropped_fields, aliased_names}`.
+- Ikkala endpoint faqat inspektor uchun: `role=commission` -> **403**.
+
+| Metod | Yo'l | Javob |
+|---|---|---|
+| GET | `/api/agent/feed?role=` | `AgentFeed` (hodisalar eng yangisi birinchi) |
+| GET | `/api/agent/cases?role=` | `AgentCases` |
+
+```ts
+type AgentStep = "watch" | "read" | "lookup" | "compare" | "score" | "queue";
+interface AgentEvent { seq: number;            // agent yozgan tartib (replay shu bo'yicha)
+                       ts: string; run_id: string; lot: string | null; step: AgentStep;
+                       status: "ok" | "skipped" | "error"; message_uz: string | null; details: Record<string, unknown>;
+                       mode: string }
+interface AgentFeed {
+  meta: { generated_at: string; mode: string; run_id: string; credit: string; note?: string;
+          privacy: { dropped_fields: number; aliased_names: number } };
+  mode: "replay" | string;                      // "replay" -> sarlavha "qayta o'ynatish rejimi"
+  source: "live" | "cache" | "bundled";         // live = shu 5 daqiqalik yuklash, bundled = repodagi nusxa
+  fetched_at: string | null; error: string | null; refresh_s: number;
+  summary: { lots_checked: number; links_found: number; recommended: number; queued: number };
+  known_lots: string[];                         // bizning ma'lumotda bor lotlar (/lot/:id ochiladi)
+  events: AgentEvent[];
+}
+interface AgentCase {                           // NeoTech maydonlari + quyidagilar
+  lot_id: string; trade_id: number; title: string; customer: string; amount_som: number;
+  status: "agent_recommended" | "agent_watch";
+  registry_status: "evaluated" | "registry_not_fetched" | "no_reserve" | string;
+  winner_stir: string | null; reserve_stir: string | null;
+  evidence_uz: string[]; checks_uz: string[]; vm653: string[]; source_urls: string[]; processed_at: string;
+  signals: { code: string; family: string; weight: number; text_uz: string | null; check_uz: string | null;
+             vm653: string; our_code: string | null; our_label: string | null; our_weight: number | null }[];
+  score: number;            // BIZNING qoida (0-100), faqat mos kelgan kodlar bo'yicha
+  score_raw: number;        // S: guruhda eng katta og'irlik + qolganlarining 25% i
+  agent_score: number;      // NeoTech agent balli (o'z shkalasi)
+  agent_score_raw: number;
+  our_codes: string[]; unmapped_codes: string[];
+  registry_link: boolean;   // reestr TEKSHIRILGAN va bog'lanish topilgan
+  registry_note_uz: string | null;   // "reestr hali tekshirilmagan" (registry_not_fetched), no_reserve izohi
+  registry_text_uz: string | null;   // "manba: agent (orginfo.uz, <processed_at>)"
+  registry_hits_uz: string[];        // ["bir manzil (uy)", ...]
+  in_our_data: boolean; our_lot_score: number | null; lot_url: string | null;
+}
+interface AgentCases { meta: AgentFeed["meta"]; mode: string; source: string; fetched_at: string | null;
+                       score_rule: string; cases: AgentCase[] }
+```
+
+**Kodlar moslashuvi (ball uchun).** `registry_*` (same_address_house, same_founder, same_director, cross_role,
+founder_chain, same_phone, same_email) -> `registry_link` (30, boglanish); `fast_submissions` -> `near_simultaneous`;
+`low_comp_no_drop` -> `low_comp_no_drop`; `cover_pair` -> `always_loser_pair`; `perennial_runner_up` ->
+`perennial_runner_up`; `commission_concentration` -> `nt_commission_concentration`. Mos kelmagan kodlar
+(masalan `drop_below_expected`) ballga kirmaydi, faqat matn. Ball formulasi `pipeline/common.aggregate_raw` bilan bir xil.
+`registry_link` faqat `registry_status = "evaluated"` bo'lganda qo'shiladi.
+
+**Navbatga qo'shish (`GET /api/queue`, faqat `role=inspector`).**
+- Agent tekshirgan lot (yoki uning paketi) navbatda bo'lsa — qator **boyitiladi**, takrorlanmaydi:
+  `agent: AgentMeta` qo'shiladi; reestr tekshirilgan va bog'lanish topilgan bo'lsa birinchi chip
+  `{code:"registry_link", family:"boglanish", label, text:"manba: agent (orginfo.uz, <processed_at>)", detail_uz}`
+  va `score` = bizning qoida bo'yicha (o'z kodlari + registry_link), agar kattaroq bo'lsa.
+  `registry_not_fetched` / `no_reserve` -> signal qo'shilmaydi, faqat `agent.registry_note_uz`.
+- Navbatda yo'q `status = "agent_recommended"` holatlar `source: "agent"` bilan qo'shiladi: lot bizda bo'lsa bizning
+  ma'lumotdan (`queue_item`), signallar = bizning kodlar + agentning mos kodlari, `score` shular bo'yicha. Ochiq
+  qatorlardan keyin, qaror qilinganlardan oldin turadi; `region`/`sector`/`family` filtrlariga bo'ysunadi,
+  `from_commission=1` da qo'shilmaydi. N (limit) ga qo'shimcha.
+- `role=commission`: agent qatorlari, `agent` maydoni va registry signallari **hech qachon** qaytarilmaydi.
+- `overview.queue_top`, `kpis.queue_size` va `/api/map/events` o'zgarmagan (faqat bizning navbat).
+
+```ts
+interface AgentMeta { status: "agent_recommended" | "agent_watch"; agent_score: number; registry_status: string;
+                      registry_note_uz: string | null; processed_at: string; mode: string; credit: string }
+interface QueueItem { /* ...v2 */ source?: "agent"; agent?: AgentMeta }
+interface SignalChip { /* ...v1 */ text?: string; detail_uz?: string }
+```

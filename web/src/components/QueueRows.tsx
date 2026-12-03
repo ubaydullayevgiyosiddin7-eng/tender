@@ -5,6 +5,7 @@ import { regionShort } from "../lib/regions";
 import { ButtonLink, cx, FamilyIcon, RiskRing, SignalChip } from "./ui";
 import { IconDoc, IconFlag } from "./Icons";
 import { tr } from "../lib/i18n";
+import { AgentChip, isAgentItem } from "./AgentChip";
 
 /** Compact row for the home tr("Bugungi navbat — top 5") panel. */
 export function TopQueueRow({ item, last }: { item: QueueItem; last?: boolean }) {
@@ -109,9 +110,10 @@ export function QueueRow({ item }: { item: QueueItem; rank?: number }) {
         <div className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-muted lg:line-clamp-1" title={clean(item.customer)}>
           <span lang="uz">{clean(item.customer)}</span>
         </div>
-        {(item.from_commission || decided) && (
+        {(item.from_commission || decided || isAgentItem(item)) && (
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {item.from_commission && <CommissionBadge />}
+            <AgentChip item={item} />
             {decided && (
               <span className={cx("inline-flex rounded-full px-2 py-[3px] text-[11.5px] font-semibold leading-none", decided === "investigate" ? "bg-[#e7eeff] text-primary" : "bg-[#eef1f7] text-ink-2")}>
                 {decided === "investigate" ? "Tekshiruvga o‘tkazildi" : tr("Yopildi")}

@@ -47,6 +47,9 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:4400", "http
 from app.api.network import router as network_router, warm as network_warm  # noqa: E402
 
 app.include_router(network_router)
+from app.api import agent_feed  # noqa: E402 — /api/agent/feed, /api/agent/cases (Risk AI agent: NeoTech)
+
+app.include_router(agent_feed.router)
 from app.api.map_events import router as map_router; app.include_router(map_router)  # noqa: E402,E702 — /api/map/events
 
 
@@ -442,8 +445,12 @@ def queue(role: Role = "inspector", region: Optional[str] = None, sector: Option
           customer: Optional[str] = None):
     if role == "commission" and family == "boglanish":
         return []
-    return cached_json(("queue", role, region, sector, family, from_commission, bool(masked), limit, customer),
-                       lambda: build_queue(role, region, sector, family, from_commission, masked, limit, customer))
+    # agent holatlari (faqat inspektor): agent_feed.merge_queue; kesh kaliti agent ma'lumoti versiyasi bilan
+    return cached_json(("queue", role, region, sector, family, from_commission, bool(masked), limit, customer,
+                        agent_feed.version() if role == "inspector" else 0),
+                       lambda: agent_feed.merge_queue(build_queue(role, region, sector, family, from_commission, masked,
+                                                                  limit, customer), role, masked, region, sector,
+                                                      family, from_commission))
 
 
 CROSSCHECK = {"always_loser_pair": ("nt_cover_pair", "cover_pair"),
