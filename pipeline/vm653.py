@@ -82,7 +82,7 @@ COVERAGE = {
     8: ("qisman", "Reestr bog'lanishi (umumiy ta'sischi/rahbar, orginfo.uz, hozircha namunada) va bilvosita belgilar: buyurtmachi ulushi, nom o'xshashligi; NeoTech v2 dan komissiya konsentratsiyasi va "
                   "yangi firma g'olib (reyestr). Affillanganlik reyestrlari ulanmagan."),
     9: ("to'liq", "Soxta taklif naqshlari: bezak taklif, doim 2-o'rinda, doim yutqazadigan juftlik, narxlar "
-                  "to'planishi. Bayonnoma signallari hozircha faqat 432 lotda."),
+                  "to'planishi. Bayonnoma signallari hozircha faqat 1 425 lotda."),
     10: ("qisman", "Bilvosita: 'xaridni bo'lish' (25 000 BHM chegarasidan qochish). To'g'ridan-to'g'ri shartnomalar ma'lumoti yig'ilmagan."),
     11: ("qisman", "Faqat QQS anomaliyasi (zaif belgi)."),
     12: ("qamrab olinmagan", "Tovar qatorlari soni tahlil qilinmaydi."),

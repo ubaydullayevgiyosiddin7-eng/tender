@@ -186,15 +186,16 @@ export function DataFlowSection() {
   const cat = data?.catalog;
   const built = useMemo(() => (cat ? buildItems(cat) : null), [cat]);
   const counts = useMemo(() => {
+    // header counts follow the integration catalog (public/integrations/catalog.json), not the drawn tiles
     const c = { real: 0, mixed: 0, synth: 0, plan: 0 };
-    built?.visible.forEach((s) => {
+    cat?.sources.forEach((s) => {
       if (s.status === "real") c.real++;
       else if (s.status === "real+sintetik") c.mixed++;
       else if (s.status === "sintetik") c.synth++;
       else c.plan++;
     });
     return c;
-  }, [built]);
+  }, [cat]);
 
   return (
     <section id="malumot-oqimi" aria-labelledby="oqim-title" className="order-4 scroll-mt-6 lg:order-4">
@@ -215,7 +216,7 @@ export function DataFlowSection() {
             <div className="flex flex-col items-start gap-1.5 lg:items-end" title={tr("VM-653, 4-band: idoralar tizimlari 3 oyda integratsiya qilinadi")}>
               <div className="flex flex-wrap gap-1.5 text-[13px] font-semibold">
                 <span className="rounded-full bg-white/80 px-2.5 py-1 text-ink">
-                  {built?.visible.length ?? 0} {tr("ta manba")}
+                  {cat.sources.length} {tr("ta manba")}
                 </span>
                 <span className="rounded-full bg-[#e2f7ee] px-2.5 py-1 text-[#0f7a4f]">
                   {counts.real} real
@@ -555,7 +556,7 @@ const itemKey = (it: Item) => (it.kind === "source" ? it.s.id : "later");
 
 const ORGINFO: Source = {
   id: "orginfo",
-  agency: "Ochiq reyestr (orginfo \u00b7 registr.stat.uz)",
+  agency: "Ochiq reyestr (orginfo.uz)",
   status: "real",
   fields: ["ta\u2019sischi", "direktor", "manzil", "telefon"],
   frequency: "lot bo\u2018yicha so\u2018rovda",

@@ -11,7 +11,7 @@ import { GroupRing, type RingFirm } from "../components/GroupRing";
 import { IconArrowLeft, IconArrowRight, IconChart, IconCoins, IconCycle, IconDoc, IconUsers, IconX } from "../components/Icons";
 import { FAMILY } from "../lib/risk";
 import { tr } from "../lib/i18n";
-import { getMask, registerFirms } from "../lib/mask";
+import { getMask, maskName, registerFirms } from "../lib/mask";
 
 export const KIND_LABEL: Record<string, string> = {
   get refusal() {
@@ -157,8 +157,14 @@ function GroupView({ g }: { g: GroupDetail }) {
   const shortName = (name: string | null) => {
     if (!name) return "—";
     const f = byId.get(byName.get(name) ?? "");
-    const base = f ? f.label : firmLabel(name, "?");
+    const base = f ? f.label : getMask() ? maskName(name) : firmLabel(name, "?");
     return base.length > 10 ? `${base.slice(0, 9)}…` : base;
+  };
+  /** Full name for tooltips; respects Demo niqobi. */
+  const fullName = (name: string | null) => {
+    if (!name) return "—";
+    if (!getMask()) return name;
+    return byId.get(byName.get(name) ?? "")?.name ?? maskName(name);
   };
 
   return (
@@ -233,7 +239,7 @@ function GroupView({ g }: { g: GroupDetail }) {
                           {clean(l.title) || `Lot ${l.lot_id}`}
                         </Link>
                       </td>
-                      <td className="whitespace-nowrap px-2 py-2 text-ink-2" title={`${l.from_name ?? "—"} → ${l.to_name ?? "—"}`}>
+                      <td className="whitespace-nowrap px-2 py-2 text-ink-2" title={`${fullName(l.from_name)} → ${fullName(l.to_name)}`}>
                         {shortName(l.from_name)} → {shortName(l.to_name)}
                       </td>
                       <td className="whitespace-nowrap py-2 pl-2 pr-5 text-right font-semibold tabular text-ink sm:pr-6">{l.amount_som !== null ? fmtSom(l.amount_som) : "—"}</td>

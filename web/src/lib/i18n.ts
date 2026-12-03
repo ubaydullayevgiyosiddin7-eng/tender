@@ -353,6 +353,8 @@ const RU: Record<string, string> = {
   "maydon mos": "полей совпадает",
   "tekshiruvga tavsiya": "рекомендуется проверка",
   "bir shaxs": "одно лицо",
+  "bir raqam": "один номер",
+  "bir manzil": "один адрес",
   boshqa: "другое",
   mos: "совпадает",
   "mos emas": "не совпадает",

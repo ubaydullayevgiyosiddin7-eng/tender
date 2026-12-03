@@ -144,7 +144,7 @@
       "family": "boglanish",
       "label": "Reestr bog'lanishi (g'olib-zahira)",
       "weight": 30,
-      "roles": "both",
+      "roles": "inspector",
       "needs": "registry",
       "source": "orginfo.uz",
       "definition": "G'olib va zahira g'olib reestrda bog'liq: umumiy ta'sischi, bir rahbar, biri rahbar boshqasida ta'sischi, uchinchi firma orqali zanjir, bir manzil, telefon yoki email (orginfo.uz ochiq sahifalari). Affillangan firmalarning bitta lotda qatnashishi qonun bilan taqiqlangan. Hozircha faqat tekshirilgan namunadagi lotlarda."
@@ -300,7 +300,7 @@
   },
   "pu_lots": 1041,
   "attribution": "Ma'lumot: etender.uzex.uz, xarid.icppa.uz (manba ko'rsatilishi shart); bayonnomalar va reestr signallari: NeoTech jamoasi (Risk), MIT",
-  "score_formula": "score = round(100 * (1 - e^(-S/20))), S = yongan signallar og'irliklari yig'indisi (score_raw)",
+  "score_formula": "score = round(100 * (1 - e^(-S/20))), S = score_raw: har guruhda eng katta og'irlik + qolganlarining 25% i, guruhlar qo'shiladi",
   "groups": {
     "refusal": 46,
     "community": 51,

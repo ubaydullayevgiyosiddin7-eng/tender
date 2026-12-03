@@ -68,7 +68,8 @@ SIGNALS = {
                       definition="G'olib eng arzon, oxirgi bo'lib topshirgan va 2-taklifdan 0 dan katta, lekin < 0.5% past; kamida bitta taklif boshlang'ich narxning 99% idan past (narx shipi artefakti chiqariladi); shu buyurtmachida >= 2 alohida xaridda takrorlangan. Zaif belgi."),
     "within_package_cover": dict(family="ishtirok", label="Paket ichidagi qopqoq", weight=10, roles="both", needs="protocol",
                                  definition="Bitta xarid (topshirish oynasi +-3 kun) ichida shu paytgacha chiqqan >= 5 lotda zahira g'olib hamisha bir firma va u boshlang'ich narxning >= 99% ini taklif qilgan. Tarixsiz, faqat shu xarid ichidagi naqsh."),
-    "registry_link": dict(family="boglanish", label="Reestr bog'lanishi (g'olib-zahira)", weight=30, roles="both",
+    # Bog'liqlik (reestr) faqat inspektor: komissiya a'zosiga affillanganlik matni ko'rsatilmaydi.
+    "registry_link": dict(family="boglanish", label="Reestr bog'lanishi (g'olib-zahira)", weight=30, roles="inspector",
                           needs="registry", source="orginfo.uz",
                           definition="G'olib va zahira g'olib reestrda bog'liq: umumiy ta'sischi, bir rahbar, biri rahbar boshqasida ta'sischi, uchinchi firma orqali zanjir, bir manzil, telefon yoki email (orginfo.uz ochiq sahifalari). Affillangan firmalarning bitta lotda qatnashishi qonun bilan taqiqlangan. Hozircha faqat tekshirilgan namunadagi lotlarda."),
     "lot_splitting": dict(family="narx", label="Xaridni bo'lish", weight=10, roles="inspector", needs="deals",

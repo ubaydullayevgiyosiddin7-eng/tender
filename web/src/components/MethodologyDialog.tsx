@@ -269,7 +269,7 @@ function vmStatus(s?: string): VmStatus {
 
 function VmCoverage({ data }: { data: Methodology }) {
   const [hover, setHover] = useState<number | null>(null);
-  const items = (data.vm653_coverage ?? []).map((c, i) => ({ n: c.n ?? c.no ?? i + 1, title: c.title_uz ?? c.title ?? "", status: vmStatus(c.status), note: c.note }));
+  const items = (data.vm653?.coverage ?? data.vm653_coverage ?? []).map((c, i) => ({ n: c.n ?? c.no ?? i + 1, title: c.title_uz ?? c.title ?? "", status: vmStatus(c.status), note: c.note }));
   const counts = (Object.keys(VM_STATUS) as VmStatus[]).map((k) => [k, items.filter((i) => i.status === k).length] as const);
   const h = hover !== null ? items[hover] : null;
   return (
@@ -279,7 +279,7 @@ function VmCoverage({ data }: { data: Methodology }) {
       </p>
       {items.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-[#c9d6ef] bg-white/50 px-4 py-6 text-center text-[14px] text-muted">
-          25 indikator bo‘yicha qamrov jadvali API’dan hali kelmagan (/api/methodology → vm653_coverage).
+          25 indikator bo‘yicha qamrov jadvali API’dan hali kelmagan (/api/methodology → vm653.coverage).
         </p>
       ) : (
         <>

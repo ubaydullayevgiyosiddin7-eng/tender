@@ -35,7 +35,7 @@ E'lon → Takliflar → Muddat tugaydi → Komissiya baholaydi → BAYONNOMA →
 
 **Nega qizil/yashil emas, navbat:**
 - Inspektorlar soni cheklangan, signal esa ko'p bo'ladi. Koreyaning BRIAS tizimi oyiga 80 dan ortiq signal chiqargan, tergovchilar ulgurmagan.
-- Shuning uchun navbatga kuniga **top-N lot** (standart N = 20) kiradi. Qolgan lotlar "kuzatuvda" turadi.
+- Shuning uchun navbatga kuniga ko'pi bilan N ta **holat** (N = 20; bir kunlik paket bitta holat) kiradi, ball > 0 shart. Hozir navbatda 10 holat (140 lot). Qolgan lotlar "kuzatuvda" turadi.
 - Ichki 0–100 ball faqat tartiblash uchun ishlatiladi. Uning ulushi butun to'plam bo'yicha ko'rsatiladi.
 
 ---
@@ -52,7 +52,7 @@ Qoidalar:
 | 💰 Narx | Narx tushmagan savdo | ≤2 ishtirokchi va pasayish <1% | Inspektor | Raqobatli lotlardagi o'rtacha pasayish bilan solishtirish |
 | 💰 Narx | Narxlar to'planishi | ≥3 taklifda CV past, RD baland (Imhof skrinlari) | Ikkalasi | Takliflar taqsimoti |
 | 🔁 Ishtirok | Doim yutqazadigan juftlik | Bu juftlik **oldin** ≥2 marta birga qatnashgan va har safar bir xil firma yutqazgan | Ikkalasi | "Oldingi 6 tadan 6" tarixi |
-| 🔁 Ishtirok | **Doim 2-o'rinda** (Risk usuli) | Firma **oldin** ≥3 marta zahira g'olib bo'lgan, lekin bir marta ham yutmagan. Risk v2 modelida eng kuchli signal (lift 6,1) | Ikkalasi | Firmaning "zahira 5 / yutgan 0" tarixi |
+| 🔁 Ishtirok | **Doim 2-o'rinda** (Risk usuli) | Firma kamida 2 ta **oldingi** alohida xaridda qatnashib, kutilganidan ancha kam yutgan: beta-binomial test (Holm tuzatishi, p < 0,05), kamida 2 zahira; yoki aniq qoida: ≥10 oldingi lot, 0 g'alaba, ≥80% zahira. Risk v2 modelida eng kuchli signal (lift 6,1) | Ikkalasi | Firmaning "zahira 5 / yutgan 0" tarixi |
 | 💰 Narx | QQS anomaliyasi (Risk usuli) | QQS sof narxning 1% idan kam. YHXX holatidagi "267 ming" xatosi shunday edi | Ikkalasi | Narxlar jadvalida ajratib ko'rsatiladi |
 | 🔁 Ishtirok | Rad etish → zahira g'olib zanjiri | G'olib rad etadi, lot zahira g'olibga o'tadi va shu juftlik takrorlanadi yoki halqa hosil qiladi | Inspektor | Zanjir yoki halqa grafi |
 | 🔁 Ishtirok | Navbat bilan yutish | Buyurtmachida 2–4 firma navbatma-navbat yutadi (aralashtirish testi, p ≤ 0,1) | Inspektor | ABAB ketma-ketligi |
@@ -60,9 +60,9 @@ Qoidalar:
 | 🔗 Bog'liqlik | Egallangan buyurtmachi | Buyurtmachining **oldingi** bitimlarining ≥50% ini bitta firma yutgan | Faqat inspektor | Ulushlar |
 | 🔗 Bog'liqlik | Nom o'xshashligi | Buyurtmachi va g'olib nomida noyob so'zlar bir xil | Faqat inspektor | Nomlar yonma-yon |
 | 🔗 Bog'liqlik | IP, telefon, ta'sischi | Ma'lumot yopiq. **"Ulanish kerak"** konnektori sifatida ko'rsatiladi | Inspektor | Bo'sh karta va izoh: "Qo'mita ulasa ishlaydi" |
-| 🤖 Model | Anomaliya | IsolationForest, faqat shubhali yo'nalishdagi og'ishlar hisobga olinadi | Inspektor | "Odatdagidan farqi" izohi |
+| 🤖 Model | Anomaliya | **Amalga oshirilmagan.** IsolationForest rejada edi, kodda yo'q; ball faqat ochiq qoidalardan | — | — |
 
-**Ball** = signallar og'irligi yig'indisi + anomaliya. Har bir lot uchun eng muhim 3 ta sabab o'zbek tilida chiqadi.
+**Ball:** xom ball S = har signal guruhida eng katta og'irlik + qolganlarining 25% i, guruhlar qo'shiladi; ko'rsatiladigan ball = round(100·(1 − e^(−S/20))). Anomaliya modeli yo'q. Har bir lot uchun eng muhim 3 ta sabab o'zbek tilida chiqadi.
 
 **Metrikalar (halol):**
 - Chet el yorliqli datasetlarida tekshirilgan skrinlar (Risk benchmark'i: boshqa mamlakatga o'tkazilganda CV qoidasi ML'dan yaxshi chiqqan).
@@ -77,7 +77,7 @@ Qoidalar:
 | Ekran | Inspektor | Komissiya |
 |---|---|---|
 | Bosh sahifa | Bugun: yangi bayonnomalar, navbatda N ta, **viloyatlar xaritasi**, signallar trendi | O'z lotlari ro'yxati (ovozni kutayotganlar) |
-| Navbat / Lotlarim | Top-N lot, ball, asosiy sabab va shartnomagacha qolgan vaqt | Lot va ishtirokchilar soni. Ball ko'rsatilmaydi |
+| Navbat / Lotlarim | Top holatlar (hozir 10 holat, 140 lot), ball, asosiy sabab va shartnomagacha qolgan vaqt | Lot va ishtirokchilar soni. Ball ko'rsatilmaydi |
 | **Lot: dalillar taxtasi (WOW)** | Narx o'qi, vaqt chizig'i, juftlik tarixi, signal kartalari, qaror paneli, PDF | Xuddi shu taxta, faqat ruxsat etilgan faktlar, 2 ta harakat |
 | **Guruh (WOW)** | Shubhali firmalar guruhi animatsiyali halqa ko'rinishida, lotlar va summalar bilan | — |
 | "Qanday hisoblanadi?" (oyna) | Signallar, metrikalar va cheklovlar | Komissiya nimani ko'radi va nega |
@@ -89,9 +89,9 @@ Qoidalar:
 | # | Talab | Manba | Qanday bajaramiz | Qabul mezoni | Demoda | Holat |
 |---|---|---|---|---|---|---|
 | R1 | Ma'lumotlar auditi (EDA) | Xakaton, 01 | research/ fayllari, ilovada "Qanday hisoblanadi?" oynasi | Asosiy raqamlar manbasi bilan | Oyna | ⬜ |
-| R2 | Model arxitekturasi va baholash metrikasi | Xakaton, 01 | Signallar + anomaliya; precision@k, lift, PR-AUC | Hujjat va ekranda | Oyna | ⬜ |
+| R2 | Model arxitekturasi va baholash metrikasi | Xakaton, 01 | Signallar (anomaliya modeli amalga oshirilmagan); precision@k, lift, PR-AUC | Hujjat va ekranda | Oyna | ⬜ |
 | R3 | Ishlaydigan API / pipeline | Xakaton, 01 | FastAPI: `/api/queue`, `/api/lot/{id}`, `/api/group/{id}`, `/api/decision` | curl 200 | — | ⬜ |
-| R4 | O'qitilgan model va benchmark | Xakaton, 02 | IsolationForest + skrinlar; Risk benchmark natijalari + sintetik test | Jadval | Oyna | ⬜ |
+| R4 | O'qitilgan model va benchmark | Xakaton, 02 | Skrinlar (IsolationForest amalga oshirilmagan); Risk benchmark natijalari + sintetik test | Jadval | Oyna | ⬜ |
 | R5 | Real vaqtdagi dashboard | Xakaton, 02 | React ilova | 4 ta ekran ishlaydi | Butun demo | ⬜ |
 | R6 | Xavfsizlik, maxfiylik, XAI | Xakaton, 02 | Nomlarni yashirish (standart), komissiya ismlari yo'q, har signalning dalili, rollar bo'yicha ko'rinish | Masking yoqilgan; komissiya rolida ball yo'q | Rol almashtirish | ⬜ |
 | R7 | Jonli demo | Xakaton, 03 | Oflayn snapshot, internet shart emas | Toza kompyuterda 3 buyruq bilan ishga tushadi | — | ⬜ |
@@ -113,7 +113,7 @@ Qoidalar:
 
 ## 5. Demo ssenariysi (90 soniya)
 
-1. **Inspektor → Bosh sahifa.** "Bugun 140 ta yangi bayonnoma chiqdi, navbatda 20 tasi bor." Xaritada Jizzax va Surxondaryo qizarib turibdi.
+1. **Inspektor → Bosh sahifa.** "Bugun 140 ta yangi bayonnoma chiqdi, navbatda 10 ta holat (140 lot) bor." Xaritada Jizzax va Surxondaryo qizarib turibdi.
 2. **Navbat → 1-lot → Dalillar taxtasi.** Narx o'qida ikkinchi firma boshlang'ich narxga yopishib turibdi. Juftlik "oldingi 6 tadan 6" marta yutqazgan. Takliflar 2 daqiqa farq bilan topshirilgan.
 3. **WOW: Guruh.** 6 ta firma lotlarni halqa bo'ylab bir-biriga uzatadi (animatsiya), jami summa ko'rsatiladi.
 4. **Rolni almashtirish → Komissiya.** Xuddi shu turdagi lotda komissiya ball ko'rmaydi, faqat faktlarni ko'radi. U "Qo'mitaga xabar berish" tugmasini bosadi.

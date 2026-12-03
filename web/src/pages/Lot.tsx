@@ -638,7 +638,9 @@ function CommissionLot({ d }: { d: LotDetail }) {
   const [toast, showToast] = useToast();
   // v2.1 commission payload carries pair_facts (no ids); fall back to pair_history for older payloads
   const pf = [...(d.pair_facts ?? [])].sort((x, y) => y.together - x.together)[0];
-  const pair = strongestPair(d) ?? (pf ? { a: pf.a, b: pf.b, a_id: pf.a, b_id: pf.b, together: pf.together, a_wins: 0, b_wins: 0, history: [] } : null);
+  // pair_facts has names only: resolve them to bid firm_ids so the card uses the same "A/B firma" letters as the charts
+  const idByName = new Map(d.bids.map((b) => [b.name, b.firm_id]));
+  const pair = strongestPair(d) ?? (pf ? { a: pf.a, b: pf.b, a_id: idByName.get(pf.a) ?? pf.a, b_id: idByName.get(pf.b) ?? pf.b, together: pf.together, a_wins: 0, b_wins: 0, history: [] } : null);
   const showPair = !!pair && pair.together >= 2;
   const region = regionMeta(d.region)?.full ?? d.region_name ?? "Viloyat aniqlanmagan";
 
@@ -717,7 +719,7 @@ function CommissionLot({ d }: { d: LotDetail }) {
                       <IconBuilding size={28} />
                     </span>
                     <div className="mt-1.5 max-w-[7rem] truncate text-[12.5px] font-semibold text-ink-2" title={maskName(f.n)}>
-                      {letters.get(f.id) ? `${letters.get(f.id)} firma` : f.n}
+                      {letters.get(f.id) ? `${letters.get(f.id)} firma` : maskName(f.n)}
                     </div>
                   </div>
                 </div>
@@ -727,7 +729,7 @@ function CommissionLot({ d }: { d: LotDetail }) {
         )}
       </div>
 
-      <RegistryCompare registry={d.registry} mode="facts" />
+      {/* Bog'liqlik (reestr) faktlari komissiyaga ko'rsatilmaydi: RegistryCompare faqat inspektor sahifasida. */}
 
       {d.facts && d.facts.length > 0 && (
         <GlassCard className="p-5 sm:p-6">

@@ -6,7 +6,7 @@
 
 AI Competition & Consumer Protection Challenge 2026 · AI-10 "Tenderdagi til biriktirishni aniqlash" · NeoTech jamoasi ichidagi muqobil UI va oqim.
 
-**Bir qatorda:** tugagan tenderlardagi takliflardan til biriktirish signallarini topib, inspektorga dalillari bilan kunlik top-20 navbat beradigan ilova.
+**Bir qatorda:** tugagan tenderlardagi takliflardan til biriktirish signallarini topib, inspektorga dalillari bilan kunlik navbat (hozir 10 ish, 140 lot) beradigan ilova.
 
 ## Skrinshotlar
 
@@ -59,7 +59,7 @@ SPEC.md, API_CONTRACT.md, PROGRESS.md
 | Ekran | Inspektor | Komissiya a'zosi |
 |---|---|---|
 | Bosh sahifa | Uzbekiston xaritasi: viloyat bo'yicha past raqobat ulushi. Bir guruh firmalar bir necha viloyatda yutgan joylar yoylar bilan ko'rsatiladi, yoylar bo'ylab "kometa" uchadi. Yana: KPI kartalar, top-5 navbat, 12 oylik signal trendi | Ovozni kutayotgan lotlar |
-| Navbat | Shartnomadan oldingi lotlardan kunlik top-20 ish (bir kunlik paketlar bitta ish bo'ladi). Filtrlar, "Qanday hisoblanadi?" | "Lotlarim", ball ko'rsatilmaydi |
+| Navbat | Shartnomadan oldingi lotlardan kunlik navbat: hozir 10 ish (140 lot), ko'pi bilan 20 (bir kunlik paketlar bitta ish bo'ladi). Filtrlar, "Qanday hisoblanadi?" | "Lotlarim", ball ko'rsatilmaydi |
 | Lot: dalillar taxtasi | Risk bali, 4 ta signal oilasi, takliflar boshlang'ich narxga nisbatan, topshirish vaqti, juftlik tarixi, qaror (sabab majburiy), PDF ma'lumotnoma | Faqat bayonnomadagi ochiq faktlar. "Qo'mitaga xabar berish" yoki "Belgi yo'q" |
 | Guruhlar / Guruh | Lotlarni bir-biriga uzatadigan yoki doim birga qatnashadigan firmalar halqasi | Ko'rinmaydi |
 
@@ -88,8 +88,8 @@ Ta'riflar va og'irliklar `app/api/README.md` da, ilovada esa "Qanday hisoblanadi
 
 ## Natijalar (halol)
 
-- **Tezlik:** 10 000 lot bir necha soniyada tahlil qilinadi. Jahon banki ToR talabi ≤5 daqiqa.
-- **Sintetik test:** precision@20 ≈ 0,65, lift ≈ 7. Bu **sintetik** kartellar ustidagi natija, haqiqiy aniqlik emas.
+- **Tezlik:** 10 000 lot ~89 soniyada tahlil qilinadi (to'liq 86 851 lot ~180 s, `data/metrics.json`). Jahon banki ToR talabi ≤5 daqiqa.
+- **Sintetik test:** precision@20 = 0,45, lift = 4,95. Bu **sintetik** kartellar ustidagi natija, haqiqiy aniqlik emas.
 - **Haqiqiy aniqlik:** O'zbekiston uchun yorliqlar hali yo'q. Uchuvchi loyihada Qo'mitaning tasdiqlangan ishlari yorliq sifatida olinadi, chegara precision ≥ 0,90 qilib qo'yiladi va recall o'lchanadi.
 
 ## Arxitektura

@@ -19,12 +19,15 @@ function cellText(row: (typeof ROWS)[number], f: RegistryFirm, m?: RegistryMatch
   if (v) return v;
   // personal data: only the fact of a match is shown
   if (!m) return "—";
-  return m.match ? tr("bir shaxs") : tr("boshqa");
+  if (!m.match) return tr("boshqa");
+  if (m.field === "phone") return tr("bir raqam");
+  if (m.field === "email") return tr("bir manzil");
+  return tr("bir shaxs");
 }
 
 /**
- * G'olib vs Zahira from open registries (orginfo.uz · registr.stat.uz).
- * Inspector: verdict + "tekshiruvga tavsiya". Commission (`facts`): same comparison worded as plain facts, no risk words.
+ * G'olib vs Zahira from the open registry (orginfo.uz).
+ * Inspector only: Bog'liqlik (link) signals are never shown to the commission role (API strips `registry` there).
  */
 export function RegistryCompare({ registry, mode }: { registry: Registry | null | undefined; mode: "inspector" | "facts" }) {
   if (!registry || !registry.winner || !registry.reserve)

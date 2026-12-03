@@ -81,7 +81,9 @@ class Store:
         mp = DATA / "metrics.json"
         self.metrics = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else {}
         self.signals_cat = self.meta["signals"]
-        self.commission_codes = {c for c, s in self.signals_cat.items() if s["roles"] == "both"}
+        # Komissiya: faqat "both" signallar; Bog'liqlik (reestr) hech qachon komissiyaga chiqmaydi.
+        self.commission_codes = {c for c, s in self.signals_cat.items()
+                                 if s["roles"] == "both" and s["needs"] != "registry" and s["family"] != "boglanish"}
         L = pd.read_parquet(DATA / "lots.parquet")
         self.L = L.set_index("lot_id", drop=False)
         self.S = pd.read_parquet(DATA / "signals.parquet")
@@ -263,7 +265,7 @@ def _item_static(r, role, m, members):
                 "ai_top_pct": _clean(float(members.pu_top_pct.min())) if members.pu_top_pct.notna().any() else None,
                 "ai_top_decile": bool(members.pu_top_pct.notna().any() and members.pu_top_pct.min() <= 10)}
                if role == "inspector" else
-               {"facts_count": len([c for c in (r.codes_commission or "").split(",") if c])}),
+               {"facts_count": len([c for c in (r.codes_commission or "").split(",") if c in store.commission_codes])}),
             signals=chips(r.codes, role) if role == "inspector" else [],
             hours_to_contract=_clean(float(hrs.min())) if len(hrs) else None,
             has_protocol=bool(r.has_protocol),
@@ -457,7 +459,7 @@ def _signal_cards(lot, role, m):
     fired = {} if rows is None else {r.code: r for r in rows.itertuples()}
     out = {f: [] for f in FAMILIES}
     for code, s in store.signals_cat.items():
-        if role == "commission" and s["roles"] != "both":
+        if role == "commission" and code not in store.commission_codes:
             continue
         applicable = (bool(lot.has_protocol) if s["needs"] == "protocol" else
                       (lot.lot_id in store.registry) if s["needs"] == "registry" else True)
@@ -581,10 +583,12 @@ def _lot_detail(lot_id, role, masked):
         batch_size=int(r.batch_size),
         batch_lot_ids=batch_lots(lot_id),
         timeline=timeline, disclaimer=DISCLAIMER,
-        registry=store.registry.get(lot_id),          # faqat moslik belgilari, shaxs ismlari yo'q (ikkala rol)
+        registry=store.registry.get(lot_id),          # faqat moslik belgilari, shaxs ismlari yo'q (faqat inspektor)
     )
     if role == "commission":
         # Komissiya: faqat ochiq faktlar. Signal kodlari, og'irliklar, oilalar, ball va inspektor jurnali yo'q.
+        # Bog'liqlik (reestr) ham yo'q: registry bloki va reestr faktlari olib tashlanadi.
+        out.pop("registry", None)
         out["bids"] = [dict(firm_id=x["firm_id"], name=x["name"], price=x["price"], price_total=x["price_total"],
                             pct_of_start=x["pct_of_start"], submitted_at=x["submitted_at"],
                             is_winner=x["is_winner"], is_reserve=x["is_reserve"]) for x in bids]
@@ -1026,8 +1030,9 @@ def _sources(m):
         dict(id="etender", name="etender.uzex.uz", what=f"Bitimlar ({n} ta, {m.get('deals_date_from', '')} dan)",
              used_in=["overview", "queue", "lot", "groups", "eda", "pdf"], credit="Manba: etender.uzex.uz"),
         dict(id="icppa", name="xarid.icppa.uz", what="Elektron do'kon va to'g'ridan-to'g'ri xaridlar (icppa_lots)",
-             used_in=[], credit="Manba: xarid.icppa.uz (manba ko'rsatilishi shart)",
-             note="Hozircha ilova ekranlarida ishlatilmaydi; ishlatilsa shu ekranda credit qatori chiqariladi."),
+             used_in=["queue", "lot", "methodology"], credit="Manba: xarid.icppa.uz (manba ko'rsatilishi shart)",
+             note="'Egallangan buyurtmachi' (kontekst) signalida ishlatiladi: g'olibning ENKT sinfi x viloyat bozorida "
+                  "oldingi 12 oyda kamida 3 xil sotuvchi bormi (icppa 2025-11 dan)."),
         dict(id="neotech", name="NeoTech jamoasi (Risk), MIT",
              what=("Maskalangan bitimlar jadvali, bayonnomalar (" + str(m.get("protocol_sources", {}).get("neotech_full", 0))
                    + " ta), lot_scores v2 signallari (komissiya konsentratsiyasi, yangi firma g'olib), PU tartibi"),
@@ -1040,6 +1045,11 @@ def _sources(m):
 
 
 ROLE_UZ = {"both": "Inspektor va komissiya", "inspector": "Faqat inspektor"}
+# Ball oraliqlari (0-100 shkala) — web/src/components/ui.tsx scoreBand() bilan bir xil: 0-30 past, 30-50 o'rta, 50+ yuqori.
+# Faqat ko'rinish uchun; kuzatuv chegarasi alohida (meta.watch_threshold).
+SCORE_BANDS = [{"key": "low", "from": 0, "to": 30, "label_uz": "past"},
+               {"key": "mid", "from": 30, "to": 50, "label_uz": "o'rta"},
+               {"key": "high", "from": 50, "to": 100, "label_uz": "yuqori"}]
 FAMILY_UZ = {"narx": "Narx", "ishtirok": "Ishtirok", "vaqt": "Vaqt", "boglanish": "Bog'liqlik"}
 
 
@@ -1065,7 +1075,7 @@ def _methodology(role):
     syn = (mt.get("synthetic") or {}).get("summary", {})
     sig = []
     for c, s in store.signals_cat.items():
-        if role == "commission" and s["roles"] != "both":
+        if role == "commission" and c not in store.commission_codes:
             continue
         row = dict(code=c, family=s["family"], family_name=FAMILY_UZ[s["family"]], label=s["label"],
                    vm653=vm653.refs(c), definition=uz(s["definition"]), roles=s["roles"], who_sees=ROLE_UZ[s["roles"]], needs=s["needs"],
@@ -1142,8 +1152,11 @@ def _methodology(role):
                         "round(100 * (1 - e^(-S/20))). Kontekst signallari (egallangan buyurtmachi, narx tushmagan savdo, "
                         "texnik ball, yangi firma, nom o'xshashligi, bezak taklif) yolg'iz o'zi kuzatuv yoki navbatga "
                         "kiritmaydi. 50 mln so'mdan kichik takroriy baholash lotlari kuzatuv va navbatdan chiqariladi."),
-            score_formula="score = round(100 * (1 - e^(-S/20))), S = score_raw (og'irliklar yig'indisi)",
-            queue_rule=(f"Navbat: faol oynadagi lotlar balli bo'yicha, top-{m['queue_n']} HOLAT. Bir buyurtmachi, bir "
+            score_formula=m.get("score_formula") or ("score = round(100 * (1 - e^(-S/20))), S = score_raw: har guruhda "
+                                                      "eng katta og'irlik + qolganlarining 25% i, guruhlar qo'shiladi"),
+            score_bands=SCORE_BANDS,
+            queue_rule=(f"Navbat: faol oynadagi lotlar balli bo'yicha, ko'pi bilan {m['queue_n']} HOLAT (hozir "
+                        f"{m.get('queue_cases', '?')} holat, {m.get('queue_lots', '?')} lot). Bir buyurtmachi, bir "
                         "g'olib, bir xil ishtirokchilar va bir kunda chiqqan lotlar bitta holatga birlashtiriladi. "
                         "Komissiya xabar bergan lotlar ro'yxat boshida turadi."),
             queue_n=m["queue_n"], watch_threshold=m["watch_threshold"], watch_rationale=m.get("watch_rationale"),

@@ -101,6 +101,8 @@ export interface QueueFilters {
   from_commission?: boolean;
 }
 
+export type Vm653CoverageRow = { n?: number; no?: number; title?: string; title_uz?: string; status?: string; note?: string };
+
 /** GET /api/methodology — typed loosely; only the fields the UI renders. */
 export interface MethodologySignal {
   code: string;
@@ -133,7 +135,10 @@ export interface Methodology {
   watch_threshold?: number;
   /** new 0-100 scale bands (API v2.3); falls back to 0-30 / 30-50 / 50+ */
   score_bands?: { from?: number; to?: number; min?: number; max?: number; label?: string; label_uz?: string; key?: string }[];
-  vm653_coverage?: { n?: number; no?: number; title?: string; title_uz?: string; status?: string; note?: string }[];
+  /** API shape: /api/methodology → vm653.coverage (25 indicators) */
+  vm653?: { title?: string; citation?: string; source_note?: string; coverage?: Vm653CoverageRow[]; summary?: Record<string, number> };
+  /** legacy/mock shape, kept as a fallback */
+  vm653_coverage?: Vm653CoverageRow[];
   vm653_note?: string;
 }
 

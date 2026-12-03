@@ -365,7 +365,7 @@ def score_lots(L, S):
     txt = (L.title.astype(str) + " " + L.sector.fillna("").astype(str)) if "title" in L else pd.Series("", index=L.index)
     L["recurring_low_value"] = txt.str.contains(APPRAISAL_RX, case=False, regex=True) & (L.amount_som.fillna(0) < RECURRING_MAX_SOM)
     L["eligible"] = (L.score_raw_noncontext > 0) & ~L.recurring_low_value
-    # Ko'rsatiladigan ball: 100*(1-exp(-S/20)), S = og'irliklar yig'indisi (10 ballik birliklarda S/2).
+    # Ko'rsatiladigan ball: 100*(1-exp(-S/20)), S = score_raw (har guruhda eng katta og'irlik + qolganlarining 25% i).
     L["score"] = np.round(100 * (1 - np.exp(-L.score_raw / SCORE_SCALE))).astype(int)
     L["n_signals"] = L.lot_id.map(S.groupby("lot_id").size()).fillna(0).astype(int)
     Sw = S.assign(w=w).sort_values(["lot_id", "w"], ascending=[True, False])
@@ -759,7 +759,7 @@ def main(fast=False):
         pu_lots=int(L.pu_score.notna().sum()),
         attribution=("Ma'lumot: etender.uzex.uz, xarid.icppa.uz (manba ko'rsatilishi shart); bayonnomalar va reestr "
                      "signallari: NeoTech jamoasi (Risk), MIT"),
-        score_formula="score = round(100 * (1 - e^(-S/20))), S = yongan signallar og'irliklari yig'indisi (score_raw)",
+        score_formula="score = round(100 * (1 - e^(-S/20))), S = score_raw: har guruhda eng katta og'irlik + qolganlarining 25% i, guruhlar qo'shiladi",
         groups=dict(refusal=int((Gdf.kind == "refusal").sum()) if len(Gdf) else 0,
                     community=int((Gdf.kind == "community").sum()) if len(Gdf) else 0,
                     always_loser=int((Gdf.kind == "always_loser").sum()) if len(Gdf) else 0),

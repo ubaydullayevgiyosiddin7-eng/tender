@@ -71,16 +71,17 @@ almashtiramiz, aks holda firma tarixi bog'lanmaydi. Zahira YTT esa bizning `YTT-
 
 ## Signallar va og'irliklar
 
-Xom ball `score_raw` = S, ya'ni yongan signallar og'irliklarining yig'indisi (cheklanmagan). Ekranda ko'rsatiladigan
-ball: `score = round(100 · (1 − e^(−S/20)))`. Navbat `score_raw` bo'yicha tartiblanadi. Ball faqat tartiblash uchun
+Xom ball `score_raw` = S: signallar kuchli bog'liq guruhlarga bo'linadi (soxta raqib, bir qo'l, uzatish, navbat,
+bo'lish, reestr, kontekst); har guruhda eng katta og'irlik + qolganlarining 25% i olinadi va guruhlar qo'shiladi
+(`app/pipeline/common.py`, `SIGNAL_GROUPS`). Ekranda ko'rsatiladigan ball: `score = round(100 · (1 − e^(−S/20)))`. Navbat `score_raw` bo'yicha tartiblanadi. Ball faqat tartiblash uchun
 ishlatiladi, komissiyaga hech qanday ball ko'rsatilmaydi. Har bir signal VM 653-son qaror (01.12.2026), 2-nizom
 ilovasidagi indikator(lar)ga bog'langan (`app/pipeline/vm653.py`). Qamrov 25 indikator bo'yicha: 2 tasi to'liq,
-6 tasi qisman, 7 tasi integratsiya talab qiladi, 10 tasi qamrab olinmagan.
+9 tasi qisman, 6 tasi integratsiya talab qiladi, 8 tasi qamrab olinmagan.
 Og'irliklar ekspert tomonidan qo'yilgan va ochiq. Model o'qitilmagan, IsolationForest ishlatilmaydi.
 
 | Kod | Oila | Og'irlik | Kim ko'radi | Ta'rif | Qamrov | Yongan lotlar |
 |---|---|---|---|---|---|---|
-| `registry_link` | boglanish | 30 | ikkalasi | G'olib va zahira g'olib reestrda bog'liq: umumiy ta'sischi, bir rahbar, biri rahbar boshqasida ta'sischi, uchinchi firma orqali zanjir, bir manzil, telefon yoki email (orginfo.uz ochiq sahifalari). Affillangan firmalarning bitta lotda qatnashishi qonun bilan taqiqlangan. Hozircha faqat tekshirilgan namunadagi lotlarda. | reestr (namuna) | 25 / 208 (12,0%) |
+| `registry_link` | boglanish | 30 | inspektor | G'olib va zahira g'olib reestrda bog'liq: umumiy ta'sischi, bir rahbar, biri rahbar boshqasida ta'sischi, uchinchi firma orqali zanjir, bir manzil, telefon yoki email (orginfo.uz ochiq sahifalari). Affillangan firmalarning bitta lotda qatnashishi qonun bilan taqiqlangan. Hozircha faqat tekshirilgan namunadagi lotlarda. | reestr (namuna) | 25 / 208 (12,0%) |
 | `perennial_runner_up` | ishtirok | 25 | ikkalasi | Firma kamida 2 ta oldingi alohida xaridda (buyurtmachi x topshirish oynasi +-3 kun) qatnashib, lot darajasida kutilganidan ancha kam yutgan: beta-binomial test (xarid ichidagi bog'liqlik rho=0,3, p = 1/ishtirokchilar), lotdagi firmalar soni bo'yicha Holm tuzatishi bilan < 0,05, kamida 2 zahira; yoki aniq qoida: >= 10 oldingi lot, 0 g'alaba, >= 80% zahira va >= 2 alohida xarid. | bayonnoma | 2 / 1 425 (0,1%) |
 | `always_loser_pair` | ishtirok | 20 | ikkalasi | Ikki firma kamida 2 ta oldingi alohida xaridda birga qatnashgan; biri lot darajasida kutilganidan ancha kam yutgan (beta-binomial, yutqazuvchi tanlangani uchun p x 2, < 0,05), sherigi lotlarning kamida yarmini yutgan; yoki >= 10 birga lot, 0 g'alaba va >= 2 xarid. | bayonnoma | 0 / 1 425 (0,0%) |
 | `rotation` | ishtirok | 12 | inspektor | Buyurtmachi x soha bo'yicha oldingi alohida xarid kunlarida 2-4 firma navbatma-navbat yutgan (qamrov >=60%, tekislik >=0,85, permutatsiya p<=0,1), ular bayonnomada bir-biriga qarshi taklif bergan va shu lot g'olibi ular orasida. | barcha | 3 / 86 851 (0,0%) |
@@ -102,7 +103,7 @@ Og'irliklar ekspert tomonidan qo'yilgan va ochiq. Model o'qitilmagan, IsolationF
 
 Og'irliklar **ekspert tomonidan** qo'yilgan va hech qanday ma'lumotda moslanmagan: na o'qitish, na lift bo'yicha
 kalibrlash qilingan. Eng yuqori og'irlikni soxta taklif naqshlari oladi: "Doim 2-o'rinda", doim yutqazadigan juftlik
-va rad etish zanjiri. Keng tarqalgan yoki kuchsiz signallarning og'irligi past: narx tushmagan savdo (20,9% lotda
+va rad etish zanjiri. Keng tarqalgan yoki kuchsiz signallarning og'irligi past: narx tushmagan savdo (22,5% lotda
 yonadi) va vaqt signali (06-tadqiqot oxiridagi tuzatishga qarang).
 
 ## Tarix va testlar (red-team va qo'lda audit tuzatishlari)
@@ -146,10 +147,10 @@ yonadi) va vaqt signali (06-tadqiqot oxiridagi tuzatishga qarang).
 - **Navbat:** oynadagi lotlar ball, signallar soni va summa bo'yicha tartiblanadi. Bir buyurtmachi, bir g'olib, bir
   xil ishtirokchilar to'plami va bir kunda chiqqan lotlar bitta **holat** (batch) bo'ladi. Holat balli = to'plamdagi
   eng yuqori ball, summasi = to'plam yig'indisi. Navbatda top-N **holat** turadi (N = 20, `?limit=` bilan
-  o'zgartiriladi), ball > 0 bo'lishi shart. Hozir 20 holat 140 lotni qamraydi. Komissiya xabar bergan lotlar `from_commission=true`
+  o'zgartiriladi), ball > 0 bo'lishi shart. Hozir 10 holat 140 lotni qamraydi. Komissiya xabar bergan lotlar `from_commission=true`
   belgisi bilan ro'yxat boshiga qo'shiladi.
-- **Kuzatuv:** ball >= T. **T = 39** (yangi shkalada; xom ball bo'yicha 10): bu kalibrlash davrida eng yuqori balli
-  ~5% lotni ajratadigan eng kichik ball (o'sha davrda 3,9%). Butun to'plamda ulushi 0,3% (`red_share_population`).
+- **Kuzatuv:** ball >= T. **T = 18** (0–100 shkalada, `meta.watch_threshold`): bu kalibrlash davrida (2026-06-01
+  gacha) eng yuqori balli ~5% lotni ajratadigan eng kichik ball (o'sha davrda 0,1%). Butun to'plamda ulushi 0,3% (`red_share_population`).
   Amalda bu degani: faqat "narx tushmagan savdo" signali yongan lot kuzatuvga tushmaydi.
 - `watch_amount_som` = faol oynadagi ball >= T bo'lgan barcha lotlar summasi (navbatdagilar ham kiradi).
 - `RegionStat.risky_count` = shu viloyatdagi kuzatuvdagi lotlar soni, butun davr bo'yicha.
@@ -158,7 +159,7 @@ yonadi) va vaqt signali (06-tadqiqot oxiridagi tuzatishga qarang).
 
 Guruhlar butun davr bo'yicha tuziladi. Ular faqat ta'riflash uchun, lot balliga ta'sir qilmaydi.
 
-- `R..`: rad etish tarmog'ining yadrosi (130 guruh); `C..`: Louvain jamoalari (153 ta). Yadroga kiradigan juftliklar: >=2 marta takrorlangan, ikki
+- `R..`: rad etish tarmog'ining yadrosi (46 guruh); `C..`: Louvain jamoalari (51 ta). Yadroga kiradigan juftliklar: >=2 marta takrorlangan, ikki
   tomonlama yoki 3–4 halqa ichida.
 - `P..`: bayonnomalardagi doim yutqazadigan juftliklar (96 guruh).
 - **Yoy:** guruh lotlarining buyurtmachilari >=2 viloyatda bo'lsa, eng ko'p lotli viloyatdan qolganlariga yoy
@@ -172,7 +173,8 @@ Guruhlar butun davr bo'yicha tuziladi. Ular faqat ta'riflash uchun, lot balliga 
 - Standart holat `masked=1`. `masked=0` faqat inspektor uchun ishlaydi, komissiya uchun har doim maskalanadi.
 - Firma identifikatori (`F-xxxxxxxx`) xeshdan olinadi, STIR va ism API orqali kalit sifatida chiqmaydi.
 - Komissiya a'zolarining ismlari o'qilmaydi va hech qayerga yozilmaydi.
-- `role=commission` bo'lganda quyidagilar qaytarilmaydi: `score`, `weight`, `boglanish` signallari, faqat inspektor
+- `role=commission` bo'lganda quyidagilar qaytarilmaydi: `score`, `weight`, `boglanish` signallari (jumladan
+  `registry_link` faktlari va `registry` bloki — reestr solishtiruvi faqat inspektorga), faqat inspektor
   ko'radigan signallar (rad etish zanjiri, rotatsiya, narx tushmagan savdo), guruhlar (403), inspektor qarorlari va
   "qo'mita tekshirmoqda" degan matn. Tekshirildi: komissiyaning 36 ta javobida 0 ta buzilish.
 
@@ -187,7 +189,7 @@ Guruhlar butun davr bo'yicha tuziladi. Ular faqat ta'riflash uchun, lot balliga 
 | GET | `/api/groups` va `/api/groups/{group_id}` | GroupDetail (v2 loyiha), faqat inspektor uchun |
 | POST | `/api/lots/{lot_id}/decision` | `{decision, reason}`: sabab kamida 10 belgi bo'lmasa 422, komissiya yuborsa 403 |
 | POST | `/api/lots/{lot_id}/commission-report` | `{action, comment?}`: `report` tanlangan lot inspektor navbatiga tushadi |
-| GET | `/api/methodology?role=` | "Qanday hisoblanadi?" oynasi uchun: signallar, chegaralar, metrikalar, cheklovlar |
+| GET | `/api/methodology?role=` | "Qanday hisoblanadi?" oynasi uchun: signallar, chegaralar, metrikalar, cheklovlar, `vm653.coverage` (25 indikator), `score_bands` (inspektor) |
 | POST | `/api/admin/reload` | parquet fayllarni qayta yuklaydi |
 | GET | `/api/search?q=` | lot, firma, buyurtmachi va STIR bo'yicha qidiruv (kirill va lotin yozuvi farqsiz) |
 | GET | `/api/eda` | EDA bloklari (`app/data/eda.json`), faqat inspektor uchun |
