@@ -391,6 +391,19 @@ def build_queue(role, region=None, sector=None, family=None, from_commission=Non
     return out
 
 
+def merged_queue(role, region=None, sector=None, family=None, from_commission=None, masked=1, limit=DEFAULT_N,
+                 customer=None):
+    """build_queue + agent holatlari (faqat inspektor; komissiyaga hech narsa qo'shilmaydi).
+    /api/queue, /api/overview (KPI "Navbatda" va top-5) va /api/map/events uchun bitta manba."""
+    return agent_feed.merge_queue(build_queue(role, region, sector, family, from_commission, masked, limit, customer),
+                                  role, masked, region, sector, family, from_commission)
+
+
+def agent_version(role):
+    """Kesh kaliti uchun: agent ma'lumoti yangilansa inspektor javoblari qayta hisoblanadi."""
+    return agent_feed.version() if role == "inspector" else 0
+
+
 # ====================================================================== endpointlar
 @app.get("/api/health")
 def health():
@@ -400,7 +413,7 @@ def health():
 
 @app.get("/api/overview")
 def overview(role: Role = "inspector", masked: int = 1):
-    return cached_json(("overview", role, bool(masked)), lambda: _overview(role, masked))
+    return cached_json(("overview", role, bool(masked), agent_version(role)), lambda: _overview(role, masked))
 
 
 def _overview(role, masked):
@@ -410,7 +423,7 @@ def _overview(role, masked):
     tr = store.trend[store.trend.role == role]
     trend = [dict(month=r.month, narx=float(r.narx), ishtirok=float(r.ishtirok), vaqt=float(r.vaqt),
                   boglanish=float(r.boglanish) if role == "inspector" else 0.0) for r in tr.itertuples()]
-    q = build_queue(role, masked=masked)
+    q = merged_queue(role, masked=masked)        # /navbat bilan bir xil qatorlar (agent qatorlari ham)
     if role == "inspector":
         qc = {}
         for x in q:
@@ -447,10 +460,8 @@ def queue(role: Role = "inspector", region: Optional[str] = None, sector: Option
         return []
     # agent holatlari (faqat inspektor): agent_feed.merge_queue; kesh kaliti agent ma'lumoti versiyasi bilan
     return cached_json(("queue", role, region, sector, family, from_commission, bool(masked), limit, customer,
-                        agent_feed.version() if role == "inspector" else 0),
-                       lambda: agent_feed.merge_queue(build_queue(role, region, sector, family, from_commission, masked,
-                                                                  limit, customer), role, masked, region, sector,
-                                                      family, from_commission))
+                        agent_version(role)),
+                       lambda: merged_queue(role, region, sector, family, from_commission, masked, limit, customer))
 
 
 CROSSCHECK = {"always_loser_pair": ("nt_cover_pair", "cover_pair"),
@@ -510,8 +521,14 @@ def _signal_cards(lot, role, m):
 
 @app.get("/api/lots/{lot_id}")
 def lot_detail(lot_id: str, role: Role = "inspector", masked: int = 1):
+    if lot_id not in store.L.index and role == "inspector":
+        # faqat agent topgan lot (bizning ma'lumotda yo'q): "Agent topgan lot" ko'rinishi. Komissiyaga — 404.
+        only = cached(("agent_lot", lot_id, bool(masked), agent_version(role)),
+                      lambda: agent_feed.agent_only_lot(lot_id, masked), state_dep=False)
+        if only is not None:
+            return only
     lot_or_404(lot_id)
-    return cached(("lot", lot_id, role, bool(masked)), lambda: _lot_detail(lot_id, role, masked))
+    return cached(("lot", lot_id, role, bool(masked), agent_version(role)), lambda: _lot_detail(lot_id, role, masked))
 
 
 def batch_lots(lot_id):
@@ -621,10 +638,31 @@ def _lot_detail(lot_id, role, masked):
         return out
     signals = _signal_cards(r, role, m)
     out.update(bids=bids, pair_history=pair_history, signals=signals, audit=audit)
+    score, score_raw = int(r.score), round(float(r.score_raw), 2)
+    ag = agent_feed.lot_overlay(lot_id)     # faqat inspektor: agent boyitgan lot (navbatdagi ball bilan bir xil)
+    if ag:
+        c = ag["case"]
+        if out.get("registry") is None:
+            wn = next((x["name"] for x in bids if x["is_winner"]), None)
+            rn = next((x["name"] for x in bids if x["is_reserve"]), None)
+            out["registry"] = agent_feed.agent_registry(c, wn, rn)
+        for code in ag["added"]:
+            card = next((x for x in signals[store.signals_cat[code]["family"]] if x["code"] == code), None)
+            if card is None:
+                continue
+            expl, check = agent_feed.agent_card_text(c, code)
+            card.update(fired=True, applicable=True, explanation=uz(expl), evidence=dict(source="agent"),
+                        source_agent=agent_feed.CREDIT, check_uz=uz(check) if check else card.get("check_uz"))
+        for f in signals:
+            signals[f].sort(key=lambda x: (x["fired"] is not True, -store.signals_cat[x["code"]]["weight"]))
+        if ag["score"] > score:
+            score, score_raw = ag["score"], ag["score_raw"]
+        out.update(agent=agent_feed.lot_block(c), registry_evaluated_at=agent_feed.registry_evaluated_at(c),
+                   score_ours=int(r.score))
     fired = [c for f in FAMILIES for c in signals[f] if c["fired"] is True]
     fired.sort(key=lambda c: -c["weight"])
     out.update(
-        score=int(r.score), score_raw=round(float(r.score_raw), 2), pool_rank=_clean(r.pool_rank),
+        score=score, score_raw=score_raw, pool_rank=_clean(r.pool_rank),
         score_sum=round(float(r.score_sum), 2), eligible=bool(r.eligible), recurring_low_value=bool(r.recurring_low_value), in_queue=bool(r.in_queue), in_watch=bool(r.in_watch),
         from_commission=lot_id in rep, top_reasons=[c["explanation"] for c in fired[:3]],
         groups=[dict(group_id=g, kind=store.G.loc[g, "kind"]) for g in (r.group_ids or "").split(",")
@@ -930,6 +968,8 @@ def _demo_mask(detail, hist, legend):
         f = (detail.get("registry") or {}).get(side)
         if f:
             f["stir"] = None
+    if detail.get("agent"):
+        detail["agent"]["winner_stir"] = detail["agent"]["reserve_stir"] = None
     return detail, sub(hist), sub(legend)
 
 
@@ -939,6 +979,7 @@ def report_pdf(lot_id: str, role: Role = "inspector", decision: Optional[Literal
     if role == "commission":
         raise HTTPException(403, "Ma'lumotnoma faqat inspektor uchun.")
     from app.api.report import build_pdf
+    lot_or_404(lot_id)                    # faqat agent topgan lot uchun ma'lumotnoma yo'q (manba: agent jurnali)
     detail = lot_detail(lot_id, role="inspector", masked=1)
     if decision:
         dec = dict(decision=decision, reason=(reason or "").strip() or None, at=None)

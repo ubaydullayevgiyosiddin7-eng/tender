@@ -356,6 +356,8 @@ def _derived():
                     registry_hits_uz=_registry_hits(c) if reg_ok else [],
                     in_our_data=in_ours, our_lot_score=int(st.L.at[lot, "score"]) if in_ours else None,
                     lot_url=f"/lot/{lot}" if in_ours else None)
+        # navbat / lot sahifasidagi ball (bitta qoida: combined); bizda yo'q lot uchun agent kodlari bo'yicha
+        item["lot_score"] = max(combined(item, st)[2], item["our_lot_score"] or 0) if in_ours else sc
         cases.append(item)
     d = dict(v=_S["version"], cases=cases, by_lot={x["lot_id"]: x for x in cases})
     _S["derived"] = d
@@ -478,15 +480,38 @@ def _agent_meta(c):
                 mode=c.get("mode"), credit=CREDIT)
 
 
+def extra_codes(c):
+    """Agentdan bizning ballga qo'shiladigan kodlar — navbat va lot sahifasi uchun BITTA qoida:
+    tekshiruvga tavsiya etilgan holat -> agentning barcha mos kodlari; kuzatuvdagi holat -> faqat tekshirilgan
+    (registry_status=evaluated) reestr bog'lanishi."""
+    if c.get("status") == "agent_recommended":
+        return list(c["our_codes"])
+    return ["registry_link"] if c["registry_link"] else []
+
+
+def _ours(lot, st):
+    return [x for x in str(st.L.at[lot, "codes"] or "").split(",") if x] if lot in st.L.index else []
+
+
+def combined(c, st):
+    """(kodlar, bizning kodlar, ball, raw): bizning kodlar + extra_codes, pipeline bilan bir xil aggregate."""
+    ours = _ours(c["lot_id"], st)
+    codes = list(dict.fromkeys(ours + extra_codes(c)))
+    sc, raw = our_score(codes)
+    return codes, ours, sc, raw
+
+
 def _enrich(it, c, st):
     it["agent"] = _agent_meta(c)
-    if not c["registry_link"]:
+    codes, ours, sc, raw = combined(c, st)
+    added = [x for x in codes if x not in ours]
+    if not added:
         return                       # registry_not_fetched / no_reserve / bog'lanish yo'q: signal qo'shilmaydi
-    sigs = [s for s in it.get("signals") or [] if s.get("code") != "registry_link"]
-    it["signals"] = [_reg_chip(c)] + sigs[:2]
-    lot = c["lot_id"]
-    ours = [x for x in str(st.L.at[lot, "codes"] or "").split(",") if x] if lot in st.L.index else []
-    sc, raw = our_score(ours + ["registry_link"])
+    reg = [_reg_chip(c)] if "registry_link" in added else []
+    rest = [s for s in it.get("signals") or [] if s.get("code") != "registry_link" and s.get("code") not in added]
+    rest += [_chip(x) for x in added if x != "registry_link"]
+    rest.sort(key=lambda ch: -WMAP.get(ch["code"], 0))
+    it["signals"] = (reg + rest)[:3]
     if it.get("score") is None or sc > it["score"]:
         it["score"], it["score_raw"] = sc, raw
 
@@ -495,12 +520,9 @@ def _agent_row(c, st, M, masked):
     lot = c["lot_id"]
     reg_chip = [_reg_chip(c)] if c["registry_link"] else []
     if lot in st.L.index:
-        r = st.L.loc[lot]
         rep = M.reported_lots(M.load_state())
         row = dict(M.queue_item(next(st.L.loc[[lot]].itertuples()), "inspector", masked, rep))
-        ours = [x for x in str(r.codes or "").split(",") if x]
-        codes = list(dict.fromkeys(ours + c["our_codes"]))
-        sc, raw = our_score(codes)
+        codes, _, sc, raw = combined(c, st)
         other = [_chip(x) for x in codes if x != "registry_link"]
         other.sort(key=lambda ch: -WMAP.get(ch["code"], 0))
         row.update(score=max(sc, int(row.get("score") or 0)), score_raw=raw, signals=(reg_chip + other)[:3])
@@ -519,3 +541,98 @@ def _agent_row(c, st, M, masked):
     row["source"] = "agent"
     row["agent"] = _agent_meta(c)
     return row
+
+
+# ---------------------------------------------------------------- lot sahifasi (main._lot_detail dan, faqat inspektor)
+LINK_FIELDS = (("same_founder", "Umumiy ta'sischi", True), ("same_director", "Bir rahbar", True),
+               ("cross_role", "Biri rahbar, boshqasida ta'sischi", True),
+               ("founder_chain", "Uchinchi firma orqali zanjir", True),
+               ("same_address_house", "Bir manzil (uy raqami)", True), ("same_phone", "Bir telefon raqami", True),
+               ("same_email", "Bir email manzili", True),
+               ("reg_within_30d", "Ikkalasi 30 kun ichida ro'yxatdan o'tgan", False),
+               ("new_winner", "G'olib tenderdan 180 kundan kam vaqt oldin ochilgan", False))
+CASE_KEYS = ("lot_id", "trade_id", "title", "customer", "region", "region_name", "sector", "amount_som",
+             "n_participants", "protocol_date", "has_protocol", "batch_size", "batch_lot_ids", "winner_stir",
+             "reserve_stir", "evidence_uz", "checks_uz", "vm653", "source_urls")
+
+
+def case_for(lot_id):
+    try:
+        return _derived()["by_lot"].get(str(lot_id))
+    except Exception as e:
+        log.warning("agent: holat o'qilmadi: %r", e)
+        return None
+
+
+def lot_overlay(lot_id):
+    """Bizdagi lot uchun: agent holati, ballga qo'shilgan kodlar va navbatdagi bilan bir xil qayta hisoblangan ball."""
+    c = case_for(lot_id)
+    if not c:
+        return None
+    codes, ours, sc, raw = combined(c, _store())
+    return dict(case=c, added=[x for x in codes if x not in ours], score=sc, score_raw=raw)
+
+
+def registry_evaluated_at(c):
+    return c.get("processed_at") if _registry_ok(c) else None
+
+
+def agent_registry(c, winner_name=None, reserve_name=None):
+    """Agentning orginfo.uz solishtiruvi -> LotDetail.registry shakli (shaxs ismi yo'q, faqat moslik belgilari)."""
+    links = c.get("links") if isinstance(c.get("links"), dict) else None
+    if not _registry_ok(c) or not links:
+        return None
+
+    def firm(label, name, stir):
+        return dict(label=label, name=name, stir=stir, reg_date=None, status=None, address=None, oked=None)
+
+    return dict(
+        source="Agent: orginfo.uz (ochiq sahifa)", checked_at=str(c.get("processed_at") or "")[:10] or None,
+        management_data_as_of=None, by_agent=True,
+        note="NeoTech agenti g'olib va zahira g'olibni orginfo.uz da solishtirgan. Shaxs ismlari ko'rsatilmaydi, "
+             "faqat moslik belgilari.",
+        winner=firm("G'olib", winner_name, c.get("winner_stir")),
+        reserve=firm("Zahira g'olib", reserve_name, c.get("reserve_stir")),
+        matches=[dict(field=f, match=bool(links.get(f)), detail_uz=f"{lbl}: {'ha' if links.get(f) else 'yo‘q'}",
+                      link=is_link) for f, lbl, is_link in LINK_FIELDS if f in links])
+
+
+def lot_block(c):
+    """LotDetail.agent: agent xulosasi, dalillar va signallar (faqat inspektor)."""
+    sigs = [dict(code=s.get("code"), family=s.get("family"), text_uz=s.get("text_uz"), check_uz=s.get("check_uz"),
+                 vm653=s.get("vm653"), our_code=s.get("our_code"), our_label=s.get("our_label"),
+                 our_weight=s.get("our_weight")) for s in c.get("signals") or []]
+    return dict(_agent_meta(c), score=c["score"], score_raw=c["score_raw"], our_codes=c["our_codes"],
+                counted_codes=extra_codes(c), signals=sigs, evidence_uz=list(c.get("evidence_uz") or []),
+                checks_uz=list(c.get("checks_uz") or []), source_urls=list(c.get("source_urls") or []),
+                registry_link=c["registry_link"], registry_hits_uz=c["registry_hits_uz"],
+                registry_text_uz=c["registry_text_uz"], registry_evaluated_at=registry_evaluated_at(c),
+                winner_stir=c.get("winner_stir"), reserve_stir=c.get("reserve_stir"), in_our_data=c["in_our_data"])
+
+
+def agent_card_text(c, code):
+    """Agent qo'shgan signal kartasi uchun (izoh, tekshiruv matni)."""
+    s = next((s for s in c.get("signals") or [] if s.get("our_code") == code), {})
+    if code == "registry_link":
+        hits = "; ".join(c["registry_hits_uz"]) or "bog'lanish"
+        when = str(c.get("processed_at") or "")[:10]
+        return (f"Reestr (agent, orginfo.uz, {when}): g'olib va zahira g'olib bog'liq — {hits}. Affillangan firmalarning "
+                f"bitta lotda qatnashishi taqiqlangan; rasmiy so'rov bilan tasdiqlang.", s.get("check_uz"))
+    return (f"Agent: {s.get('text_uz') or SIGNALS[code]['label']}", s.get("check_uz"))
+
+
+def agent_only_lot(lot_id, masked=1):
+    """Bizning ma'lumotda yo'q, faqat agent topgan lot (inspektor). Yo'q bo'lsa None (-> 404)."""
+    c = case_for(lot_id)
+    if not c or c["in_our_data"]:
+        return None
+    from app.api import main as M
+    m = M.is_masked("inspector", masked)
+    out = {k: copy.deepcopy(c.get(k)) for k in CASE_KEYS}
+    if m and out.get("customer"):
+        out["customer"] = mask_name(out["customer"])
+    portal = next((u for u in out.get("source_urls") or [] if "etender" in u or "xarid" in u), None)
+    out.update(agent_only=True, score=c["score"], score_raw=c["score_raw"], lot_url=portal,
+               processed_at=c.get("processed_at"), registry_evaluated_at=registry_evaluated_at(c),
+               agent=lot_block(c), disclaimer=M.DISCLAIMER, credit=CREDIT)
+    return out

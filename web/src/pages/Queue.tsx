@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useRole } from "../context/RoleContext";
 import { getQueue, peekQueue } from "../api";
 import { useAsync } from "../lib/useAsync";
@@ -10,6 +10,7 @@ import { fmtInt } from "../lib/format";
 import { Button, cx, EmptyState, ErrorState, GlassCard, SkeletonRows } from "../components/ui";
 import { decisionOf, QueueList } from "../components/QueueRows";
 import { QueueDonut } from "../components/QueueDonut";
+import { AgentGlyph } from "../components/AgentChip";
 import { MethodologyDialog } from "../components/MethodologyDialog";
 import { IconArrowRight, IconChevronDown, IconFlag, IconX } from "../components/Icons";
 import { tr } from "../lib/i18n";
@@ -123,10 +124,21 @@ export default function Queue() {
     <div className={cx("grid grid-cols-1 gap-5 xl:gap-6", isInspector && "lg:grid-cols-[minmax(0,1fr)_300px]")}>
       <div className="min-w-0">
         <header className="flex flex-col gap-1">
-          <h1 className="font-display text-[26px] font-extrabold tracking-[-0.02em] text-ink sm:text-[30px]">
-            {isInspector ? "Bugungi navbat" : tr("Lotlarim")}
-            {list.data && <> · {fmtInt(items.length)} ta lot</>}
-          </h1>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <h1 className="font-display text-[26px] font-extrabold tracking-[-0.02em] text-ink sm:text-[30px]">
+              {isInspector ? "Bugungi navbat" : tr("Lotlarim")}
+              {list.data && <> · {fmtInt(items.length)} ta lot</>}
+            </h1>
+            {isInspector && (
+              <Link
+                to="/agent"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[#7c5cf0]/25 bg-white/80 px-3 text-[13.5px] font-semibold text-[#4b2fb8] hover:bg-white"
+                title={tr("Risk AI agent: NeoTech")}
+              >
+                <AgentGlyph size={14} /> {tr("Agent jurnali")} <IconArrowRight size={14} />
+              </Link>
+            )}
+          </div>
           <p className="text-[15.5px] text-ink-2">
             {isInspector ? "Shartnoma tuzilgunga qadar ko‘rib chiqing" : tr("Ovoz berishdan oldin ishtirokchilar haqidagi ochiq faktlar")}
           </p>

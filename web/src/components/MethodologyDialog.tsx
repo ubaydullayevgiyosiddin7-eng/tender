@@ -244,7 +244,7 @@ function Body({ role, onClose }: { role: "inspector" | "commission"; onClose: ()
   );
 }
 
-const ORDER: Record<Strength, number> = { isbotlangan: 0, tekshirilmoqda: 1, zaif: 2 };
+const ORDER: Record<Strength, number> = { kuchli: 0, tekshirilmoqda: 1, zaif: 2 };
 
 /** "Qaysi usul ishlaydi": the honest strength of each method family, numbers from metrics.json. */
 function WhatWorks({ data, insp }: { data: Methodology; insp: boolean }) {
@@ -256,7 +256,7 @@ function WhatWorks({ data, insp }: { data: Methodology; insp: boolean }) {
     ...(insp
       ? [
           {
-            k: "isbotlangan" as const,
+            k: "kuchli" as const,
             title: tr("Reestr bog‘liqligi (g‘olib ↔ zahira)"),
             text: (
               <>

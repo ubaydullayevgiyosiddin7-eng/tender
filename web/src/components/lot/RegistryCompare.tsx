@@ -48,8 +48,8 @@ export function RegistryCompare({ registry, mode, strength }: { registry: Regist
         </span>
         <div className="min-w-0">
           <div className="text-[12px] font-semibold uppercase tracking-wide text-muted">{tr(f.label)}</div>
-          <div className="truncate font-display text-[15px] font-bold text-ink" title={maskName(f.name)} lang="uz">
-            {maskName(f.name)}
+          <div className="truncate font-display text-[15px] font-bold text-ink" title={f.name ? maskName(f.name) : undefined} lang="uz">
+            {f.name ? maskName(f.name) : <span className="font-semibold text-muted">{tr("nomi bizning ma’lumotda yo‘q")}</span>}
           </div>
           <div className="text-[12.5px] text-muted tabular">
             STIR {getMask() ? "•••" : f.stir ?? "—"}
@@ -101,7 +101,7 @@ export function RegistryCompare({ registry, mode, strength }: { registry: Regist
           {matched}/5 {tr("maydon mos")}
         </span>
         {insp && matched >= 2 && <span className="rounded-full bg-[#fdecea] px-2.5 py-0.5 text-[13px] font-bold text-[#b2392b]">{tr("tekshiruvga tavsiya")}</span>}
-        {insp && strength && <StrengthBadge strength="isbotlangan" />}
+        {insp && strength && <StrengthBadge strength="kuchli" />}
       </div>
 
       {/* desktop: two aligned cards */}

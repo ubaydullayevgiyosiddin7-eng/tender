@@ -44,7 +44,9 @@ function useNavItems() {
           { to: "/", label: tr("Bosh sahifa"), icon: IconHome, end: true },
           { to: "/navbat", label: tr("Lotlarim"), icon: IconList },
         ];
-  const on = (to: string, isActive: boolean) => isActive || (to === "/tarmoq" && loc.pathname.startsWith("/guruh/"));
+  // group pages belong to Tarmoq; the Agent jurnali (no own tab) belongs to Navbat
+  const on = (to: string, isActive: boolean) =>
+    isActive || (to === "/tarmoq" && loc.pathname.startsWith("/guruh/")) || (to === "/navbat" && loc.pathname === "/agent");
   return { items, on };
 }
 

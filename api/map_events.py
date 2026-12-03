@@ -5,7 +5,8 @@ Har bir vizual ma'lumotga tayanadi:
   faol oyna (meta.contract_window_days) bo'yicha lotlar, navbat holatlari va guruhlar soni.
 - arcs: arcs.parquet dagi BARCHA yoylar. Yo'nalish vaqt bo'yicha: guruh avval qaysi viloyatda lot yutgan bo'lsa,
   o'sha yerdan keyingisiga (group_lots.parquet, dt). Ikkala viloyatda ham qatnashgan firmalar nomi bilan.
-- pulses: bugungi inspektor navbati (build_queue bilan bir xil), komissiyadan kelganlar belgilanadi.
+- pulses: bugungi inspektor navbati (/api/queue bilan bir xil merged_queue, agent qatorlari ham), komissiyadan
+  kelganlar belgilanadi; viloyati noma'lum agent qatorlari xaritaga chiqmaydi.
 - days: faol oynadagi har kun: yangi bayonnomalar va signalli lotlar soni, viloyatlar bo'yicha.
 """
 from __future__ import annotations
@@ -25,12 +26,12 @@ FILL_DAYS = 90        # rang uchun davr: 16 kunlik oynada ko'p viloyatda 2-20 lo
 def map_events(role: str = "inspector", masked: int = 1):
     if role == "commission":
         raise HTTPException(403, "Xarita hodisalari faqat inspektor uchun.")
-    from app.api.main import cached_json  # kech import: main shu routerni ulaydi
-    return cached_json(("map_events", bool(masked)), lambda: _build(bool(masked)))
+    from app.api.main import agent_version, cached_json  # kech import: main shu routerni ulaydi
+    return cached_json(("map_events", bool(masked), agent_version("inspector")), lambda: _build(bool(masked)))
 
 
 def _build(m: bool):
-    from app.api.main import build_queue, store, _clean
+    from app.api.main import merged_queue, store, _clean
     from app.pipeline.common import mask_name
 
     meta = store.meta
@@ -42,9 +43,11 @@ def _build(m: bool):
     w_from = pdate.min().normalize() if len(win) else today - pd.Timedelta(days=W)
 
     # ---------------- navbat (bugungi holatlar)
-    q = build_queue("inspector", masked=int(m))
+    q = merged_queue("inspector", masked=int(m))
     pulses = [dict(lot_id=x["lot_id"], region=x["region"], score=x["score"], from_commission=bool(x["from_commission"]),
-                   case_size=int(x.get("batch_size") or 1), status=x.get("status"), title=x["title"]) for x in q]
+                   case_size=int(x.get("batch_size") or 1), status=x.get("status"), title=x["title"],
+                   source=x.get("source") or "risk", agent=bool(x.get("agent")))
+              for x in q if not (x.get("source") == "agent" and not x["region"])]
     qc: dict[str, int] = {}
     for p in pulses:
         if p["region"]:
@@ -112,9 +115,9 @@ def _build(m: bool):
     return dict(
         data_as_of=meta["data_as_of"], today=meta["today"], window_days=W, window_from=w_from.date().isoformat(),
         window_lots=int(len(win)), fill_days=FILL_DAYS, low_comp_max=LOW_COMP_MAX,
-        regions=regions, arcs=arcs, pulses=pulses, days=days,
+        regions=regions, arcs=arcs, pulses=pulses, queue_total=len(q), days=days,
         sources=dict(regions="lots.parquet (n_participants, protocol_date, in_window, score)",
                      arcs="arcs.parquet + groups.parquet + group_lots.parquet",
-                     pulses="/api/queue (inspektor, bugungi navbat)",
+                     pulses="/api/queue (inspektor, bugungi navbat; viloyati yo'q agent qatorlari chiqarilgan)",
                      days="lots.parquet: faol oynadagi first_protocol_date"),
     )

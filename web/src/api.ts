@@ -369,33 +369,6 @@ export async function search(q: string, role: Role, signal?: AbortSignal): Promi
   return { lots, firms: [] };
 }
 
-/**
- * Orient map arcs chronologically: source = region where the group won first, target = the later one.
- * Uses GroupDetail lot dates; falls back to the API's own direction when dates are missing.
- */
-export async function orientArcs(arcs: Overview["arcs"], top = 6): Promise<Overview["arcs"]> {
-  const shown = [...arcs].sort((a, b) => b.lots - a.lots || b.amount_som - a.amount_som).slice(0, top);
-  const ids = Array.from(new Set(shown.map((a) => a.group_id)));
-  const details = await Promise.all(ids.map((id) => getGroup(id).catch(() => null)));
-  const first = new Map<string, Map<string, string>>();
-  details.forEach((d) => {
-    if (!d) return;
-    const m = new Map<string, string>();
-    d.lots.forEach((l) => {
-      if (!l.region || !l.date) return;
-      const cur = m.get(l.region);
-      if (!cur || l.date < cur) m.set(l.region, l.date);
-    });
-    first.set(d.group_id, m);
-  });
-  return arcs.map((a) => {
-    const m = first.get(a.group_id);
-    const df = m?.get(a.from);
-    const dt = m?.get(a.to);
-    return df && dt && df > dt ? { ...a, from: a.to, to: a.from } : a;
-  });
-}
-
 /* ---------------- /api/eda ---------------- */
 export class NotReadyError extends Error {}
 

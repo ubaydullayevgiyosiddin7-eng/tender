@@ -676,6 +676,7 @@ function MapTooltip({ tip, stat, e, ev, width, height, onClose }: { tip: Tip; st
           {p.case_size > 1 && <> · {tr("{n} lotli holat", { n: p.case_size })}</>}
         </div>
         {p.from_commission && <div className="text-[12.5px] font-semibold text-primary">{tr("Komissiyadan yuborilgan")}</div>}
+        {p.source === "agent" && <div className="text-[12.5px] font-semibold text-[#4b2fb8]">{tr("Agent tavsiyasi")} · Risk AI agent: NeoTech</div>}
         {p.status && p.status !== "open" && <div className="text-[12.5px] text-muted">{tr("Qaror qabul qilingan")}</div>}
         <PulseTitle p={p} />
         <div className="mt-0.5 text-[12.5px] text-muted">{tr("Bosing: lotni ochish")}</div>
@@ -728,8 +729,9 @@ export function MapLegend({ regions }: { regions: RegionStat[]; arcCount?: numbe
   const max = Math.max(...v);
   const stops = [0, 0.25, 0.5, 0.75, 1].map((t) => `${mapColor(Math.pow(t, 1.35))} ${t * 100}%`).join(",");
   const placed = data ? data.pulses.filter((p) => p.region).length : 0;
-  const total = data?.pulses.length ?? 0;
+  const total = data ? Math.max(data.queue_total ?? 0, data.pulses.length) : 0;
   const fromComm = data?.pulses.filter((p) => p.from_commission).length ?? 0;
+  const byAgent = data?.pulses.filter((p) => p.source === "agent").length ?? 0;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] font-medium text-ink-2" data-map-legend>
       <span className="flex items-center gap-1.5" title={data ? tr("So‘nggi {d} kunda 2 va undan kam ishtirokchi bo‘lgan lotlar ulushi", { d: data.fill_days }) : undefined}>
@@ -744,6 +746,12 @@ export function MapLegend({ regions }: { regions: RegionStat[]; arcCount?: numbe
         <span className="flex items-center gap-1.5" title={placed < total ? tr("{n} ta holatning viloyati aniqlanmagan", { n: total - placed }) : undefined}>
           <span className="inline-block size-2.5 rounded-full border-2 border-white bg-coral shadow" aria-hidden />
           {tr("bugungi navbat")} <span className="tabular">({placed < total ? `${placed}/${total}` : total})</span>
+        </span>
+      )}
+      {byAgent > 0 && (
+        <span className="flex items-center gap-1.5" title={tr("Risk AI agent: NeoTech")}>
+          <span className="inline-block size-2.5 rounded-full border-2 border-white bg-[#7c5cf0] shadow" aria-hidden />
+          {tr("Agent tavsiyasi")}
         </span>
       )}
       {fromComm > 0 && (

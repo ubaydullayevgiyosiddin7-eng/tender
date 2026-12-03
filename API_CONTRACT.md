@@ -255,7 +255,8 @@ interface GroupDetail {
   group_id: string;                 // "R01".. (rad etish tarmog'i) yoki "P01".. (doim yutqazadigan juftliklar)
   kind: "refusal" | "always_loser";
   n_firms: number;
-  firms: { id: string; name: string; lots_out: number; lots_in: number }[];
+  firms: { id: string; name: string; lots_out: number; lots_in: number;
+           net_id: string | null }[];   // §15: shu firmaning /api/network dagi tugun id si ("s:<stir>"), jismoniy shaxsda null
   edges: { from: string; to: string;           // firm id
            from_name: string; to_name: string;
            lots: number; amount_som: number; lot_ids: string[];
@@ -280,7 +281,7 @@ interface GroupDetail {
 | GET | `/api/groups?role=&kind=&limit=` | `GroupSummary[]` (inspektor; commission → 403) |
 | GET | `/api/methodology?role=` | `Methodology` (pastda) |
 | POST | `/api/admin/reload` | `{ok, data_as_of}`: parquet fayllarni qayta yuklaydi (demo uchun) |
-| GET | `/api/lots/{lot_id}/report.pdf?role=inspector&decision=&reason=` | `application/pdf` (A4, 1 sahifa) — Ma'lumotnoma. `role=commission` → 403. `decision` (`investigate`/`dismiss`) va `reason` ixtiyoriy; berilmasa `state.json` dagi oxirgi qaror olinadi, u ham bo'lmasa qaror bloki bo'sh qoladi. Nomlar maskalangan. |
+| GET | `/api/lots/{lot_id}/report.pdf?role=inspector&decision=&reason=&demo=` | `application/pdf` (A4, 1 sahifa) — Ma'lumotnoma. `role=commission` → 403. `decision` (`investigate`/`dismiss`) va `reason` ixtiyoriy; berilmasa `state.json` dagi oxirgi qaror olinadi, u ham bo'lmasa qaror bloki bo'sh qoladi. Nomlar maskalangan. `demo=1` — demo niqobi (§15): barcha yetkazib beruvchi nomlari "Firma A/B…", STIR lar chiqmaydi. Faqat agent topgan lot uchun → 404. |
 
 ```ts
 interface MethodologySignal {
@@ -813,6 +814,7 @@ interface AgentCase {                           // NeoTech maydonlari + quyidagi
   registry_text_uz: string | null;   // "manba: agent (orginfo.uz, <processed_at>)"
   registry_hits_uz: string[];        // ["bir manzil (uy)", ...]
   in_our_data: boolean; our_lot_score: number | null; lot_url: string | null;
+  lot_score: number;        // §15: navbat va lot sahifasidagi ball (bitta qoida); bizda yo'q lot uchun = score
 }
 interface AgentCases { meta: AgentFeed["meta"]; mode: string; source: string; fetched_at: string | null;
                        score_rule: string; cases: AgentCase[] }
@@ -836,7 +838,8 @@ founder_chain, same_phone, same_email) -> `registry_link` (30, boglanish); `fast
   qatorlardan keyin, qaror qilinganlardan oldin turadi; `region`/`sector`/`family` filtrlariga bo'ysunadi,
   `from_commission=1` da qo'shilmaydi. N (limit) ga qo'shimcha.
 - `role=commission`: agent qatorlari, `agent` maydoni va registry signallari **hech qachon** qaytarilmaydi.
-- `overview.queue_top`, `kpis.queue_size` va `/api/map/events` o'zgarmagan (faqat bizning navbat).
+- ~~`overview.queue_top`, `kpis.queue_size` va `/api/map/events` o'zgarmagan~~ — v2.10 dan ular ham agent
+  qatorlarini o'z ichiga oladi (§15).
 
 ```ts
 interface AgentMeta { status: "agent_recommended" | "agent_watch"; agent_score: number; registry_status: string;
@@ -844,3 +847,84 @@ interface AgentMeta { status: "agent_recommended" | "agent_watch"; agent_score: 
 interface QueueItem { /* ...v2 */ source?: "agent"; agent?: AgentMeta }
 interface SignalChip { /* ...v1 */ text?: string; detail_uz?: string }
 ```
+
+### 15. Integratsiya: agent qatorlari hamma joyda bir xil, xarita hodisalari, lot sahifasi (v2.10)
+
+**Bitta navbat manbai.** `main.merged_queue(role, …)` = `build_queue` + `agent_feed.merge_queue` (faqat inspektor).
+U `/api/queue`, `/api/overview` va `/api/map/events` da ishlatiladi, shuning uchun:
+- `overview.kpis.queue_size` = `/navbat` dagi qatorlar soni (agent qatorlari ham, filtrsiz);
+- `overview.queue_top` = shu ro'yxatning birinchi 5 tasi (boyitilgan qatorlarda `agent` maydoni bor);
+- `overview.regions[].queue_count` va `map.regions[].queue_cases` agent qatorlarini ham sanaydi (viloyati bo'lsa).
+- Kesh kalitlari agent ma'lumoti versiyasini o'z ichiga oladi (agent yangilansa javoblar qayta hisoblanadi).
+- Komissiya: o'zgarish yo'q — agent qatorlari, `agent` maydoni va reestr signallari hech qachon qaytarilmaydi.
+
+**Bitta ball qoidasi (navbat = lot sahifasi).** `agent_feed.extra_codes(case)`:
+`status = "agent_recommended"` -> agentning barcha mos kodlari; `agent_watch` -> faqat tekshirilgan
+(`registry_status = "evaluated"`) `registry_link`. Ball = `our_score(bizning kodlar ∪ extra_codes)`
+(`pipeline/common.aggregate_raw`, 100·(1−e^(−S/20))); navbat qatori va lot sahifasi `max(bizning ball, shu ball)`.
+
+**GET `/api/map/events?role=inspector&masked=`** (`role=commission` → 403). Bosh sahifa xaritasidagi har bir vizual:
+
+```ts
+interface MapEvents {
+  data_as_of: string; today: string;
+  window_days: number; window_from: string; window_lots: number;   // faol shartnoma oynasi (meta.contract_window_days)
+  fill_days: number;      // 90: rang davri
+  low_comp_max: number;   // 2: "past raqobat" = <= 2 ishtirokchi
+  regions: { code: string; name: string;
+             lots_90d: number; low_comp_90d: number; low_comp_share: number | null;   // viloyat rangi
+             window_lots: number; window_low_comp: number; window_signal_lots: number;
+             queue_cases: number;   // bugungi navbatdagi holatlar (agent qatorlari ham)
+             rings: number }[];     // shu viloyatda yutgan shubhali guruhlar
+  arcs: { group_id: string; kind: string; n_firms: number; group_lots: number;
+          from: string; to: string;           // vaqt bo'yicha: guruh avval `from` da, keyin `to` da yutgan
+          lots: number; amount_som: number; direction: "time" | "none";
+          first_from: string | null; first_to: string | null; firms_both: number; top_firms: string[] }[];
+  pulses: { lot_id: string; region: string | null; score: number | null; from_commission: boolean;
+            case_size: number; status: string | null; title: string;
+            source: "risk" | "agent";   // "agent" = agent qo'shgan qator; viloyati null bo'lgan agent qatorlari chiqarilmaydi
+            agent: boolean }[];         // agent tekshirgan (qo'shilgan yoki boyitilgan)
+  queue_total: number;    // = kpis.queue_size (viloyatsiz agent qatorlari ham)
+  days: { date: string; protocols: number; signals: number; unknown_region: number;
+          regions: Record<string, [number, number]> }[];   // [yangi bayonnomalar, ulardan signalli]
+  sources: Record<string, string>;
+}
+```
+
+**LotDetail (`GET /api/lots/{lot_id}?role=inspector`) — agent boyitgan lot.** Lot agent holatlarida bo'lsa:
+- `signals[family][code]` — `extra_codes` dagi, bizda yonmagan kodlar kartasi `fired: true`, `applicable: true`,
+  `explanation` ("Reestr (agent, orginfo.uz, <sana>): …" yoki "Agent: <text_uz>"), `evidence: {source:"agent"}`,
+  `source_agent: "Risk AI agent: NeoTech"`, `check_uz` — agentning tekshiruv matni. `top_reasons` shu kartalar bilan
+  qayta tuziladi (reestr bog'lanishi og'irligi 30 — birinchi).
+- `score`, `score_raw` — navbatdagi bilan bir xil (yuqoridagi qoida); `score_ours` — agentsiz bizning ball.
+- `registry` — bizda reestr bo'lmasa va agent reestrni tekshirgan bo'lsa agentning solishtiruvidan:
+  `{source: "Agent: orginfo.uz (ochiq sahifa)", checked_at, by_agent: true, note, winner, reserve, matches[]}`
+  (`winner/reserve.name` — bizning takliflardan, bo'lmasa `null`; shaxs ismi yo'q, faqat moslik belgilari).
+- `registry_evaluated_at: string | null` — agent reestrni solishtirgan vaqt (`registry_status = "evaluated"` bo'lsa).
+- `agent: LotAgent`.
+- `role=commission`: bu maydonlarning hech biri yo'q (o'zgarishsiz qo'riqlash).
+
+```ts
+interface LotAgent extends AgentMeta {
+  score: number; score_raw: number;          // agent kodlari bo'yicha bizning qoida
+  our_codes: string[];
+  counted_codes: string[];                   // ballga kirgan kodlar (extra_codes)
+  signals: { code: string; family: string | null; text_uz: string | null; check_uz: string | null; vm653: string | null;
+             our_code: string | null; our_label: string | null; our_weight: number | null }[];
+  evidence_uz: string[]; checks_uz: string[]; source_urls: string[];
+  registry_link: boolean; registry_hits_uz: string[]; registry_text_uz: string | null;
+  registry_evaluated_at: string | null;
+  winner_stir: string | null; reserve_stir: string | null;   // demo=1 PDF da null
+  in_our_data: boolean;
+}
+```
+
+**Faqat agent topgan lot** (bizning `lots.parquet` da yo'q, `agent_cases` da bor): `GET /api/lots/{lot_id}?role=inspector`
+404 emas, `{agent_only: true, lot_id, trade_id, title, customer, region, region_name, sector, amount_som, n_participants,
+protocol_date, has_protocol, batch_size, batch_lot_ids, winner_stir, reserve_stir, evidence_uz, checks_uz, vm653,
+source_urls, score, score_raw, lot_url, processed_at, registry_evaluated_at, agent: LotAgent, disclaimer, credit}`.
+Frontend `/lot/:id` uni "Agent topgan lot" ko'rinishida chizadi. `role=commission` → 404; `report.pdf` → 404.
+
+**Demo niqobi** (`localStorage["risk.demoMask"]="1"`, frontend): yetkazib beruvchi nomlari "Firma A/B…", 9 xonali
+STIR lar "•••" (agent dalillari, manba havolalari, reestr kartasi); PDF uchun `report.pdf?demo=1`.
+

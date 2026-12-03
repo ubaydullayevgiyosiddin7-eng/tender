@@ -42,6 +42,10 @@ export interface MapPulse {
   case_size: number;
   status?: string | null;
   title: string;
+  /** "agent" = row added by the NeoTech agent (only rows with a known region are sent) */
+  source?: "risk" | "agent" | string;
+  /** the agent checked this row (added or enriched) */
+  agent?: boolean;
 }
 
 export interface MapDay {
@@ -64,6 +68,8 @@ export interface MapEvents {
   regions: MapRegion[];
   arcs: MapArc[];
   pulses: MapPulse[];
+  /** cases in today's inspector queue (= KPI "Navbatda"; includes agent rows without a region) */
+  queue_total?: number;
   days: MapDay[];
 }
 

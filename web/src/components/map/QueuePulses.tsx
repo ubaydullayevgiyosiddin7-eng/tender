@@ -32,7 +32,8 @@ export function layoutPulses(pulses: MapPulse[], anchorOf: (code: string) => [nu
 
 /**
  * One marker per case in today's inspector queue (same list as /navbat). Coral dot = open case (pulses),
- * muted dot = already decided, blue diamond = referred by a commission member. Click opens the lot.
+ * muted dot = already decided, blue diamond = referred by a commission member, violet dot = added by the NeoTech
+ * agent (only agent rows with a known region are sent). Click opens the lot.
  */
 export function QueuePulses({
   pulses,
@@ -62,7 +63,7 @@ export function QueuePulses({
         const open = !p.status || p.status === "open";
         const s = Math.max(0.8, k);
         const r = (3.3 + Math.min(1, (p.score ?? 0) / 60) * 1.8) * s;
-        const color = p.from_commission ? "#2f6bff" : open ? "#ef5d4c" : "#8a96b3";
+        const color = p.from_commission ? "#2f6bff" : !open ? "#8a96b3" : p.source === "agent" ? "#7c5cf0" : "#ef5d4c";
         const hot = hover === p.lot_id;
         return (
           <g
@@ -73,7 +74,7 @@ export function QueuePulses({
             pointerEvents="all"
             role="link"
             tabIndex={0}
-            aria-label={`Navbatdagi ${g.rank}-holat${p.from_commission ? " (komissiyadan)" : ""}: lotni ochish`}
+            aria-label={`Navbatdagi ${g.rank}-holat${p.from_commission ? " (komissiyadan)" : p.source === "agent" ? " (agent tavsiyasi)" : ""}: lotni ochish`}
             onMouseMove={(e) => onHover(e, g)}
             onMouseLeave={onLeave}
             onClick={() => onOpen(g)}

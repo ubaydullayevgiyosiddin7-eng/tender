@@ -3,15 +3,18 @@ import { Link } from "react-router";
 import { getQueue, peekQueue } from "../api";
 import { useAsync } from "../lib/useAsync";
 import type { Arc, RegionStat } from "../types";
-import { clean, fmtInt, fmtPct, fmtSom } from "../lib/format";
+import { clean, fmtSom } from "../lib/format";
 import { regionMeta } from "../lib/regions";
-import { mapColor } from "../lib/risk";
 import { tr } from "../lib/i18n";
 import { ButtonLink, GlassCard, RiskRing, SkeletonRows } from "./ui";
 import { IconArrowRight, IconUsers, IconX } from "./Icons";
+import { RegionFacts } from "./map/RegionFacts";
 
-/** Docked panel for a clicked map region: key facts, top-3 cases, top sector, active groups. */
-export function RegionPanel({ region, regions, arcs, onClose }: { region: RegionStat; regions: RegionStat[]; arcs: Arc[]; onClose: () => void }) {
+/**
+ * Docked panel for a clicked map region: key facts, top-3 cases, top sector, active groups.
+ * Facts come from <RegionFacts> (/api/map/events, the same numbers the map draws).
+ */
+export function RegionPanel({ region, arcs, onClose }: { region: RegionStat; regions?: RegionStat[]; arcs: Arc[]; onClose: () => void }) {
   const f = { region: region.code };
   const q = useAsync(() => getQueue("inspector", f), [region.code], () => peekQueue("inspector", f));
   const items = q.data ?? [];
@@ -26,8 +29,6 @@ export function RegionPanel({ region, regions, arcs, onClose }: { region: Region
     arcs.filter((a) => a.from === region.code || a.to === region.code).forEach((a) => m.set(a.group_id, (m.get(a.group_id) ?? 0) + a.lots));
     return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
   }, [arcs, region.code]);
-  const v = regions.map((r) => r.low_comp_share);
-  const t = (region.low_comp_share - Math.min(...v)) / (Math.max(...v) - Math.min(...v) || 1);
   const name = regionMeta(region.code)?.full ?? region.name;
 
   return (
@@ -38,23 +39,7 @@ export function RegionPanel({ region, regions, arcs, onClose }: { region: Region
           <IconX size={18} />
         </button>
       </div>
-      <dl className="mt-3 grid grid-cols-3 gap-2">
-        <div className="rounded-xl bg-white/75 px-2.5 py-2">
-          <dt className="text-[12px] text-muted">{tr("Savdolar")}</dt>
-          <dd className="font-display text-[18px] font-extrabold text-ink tabular">{fmtInt(region.deals)}</dd>
-        </div>
-        <div className="rounded-xl bg-white/75 px-2.5 py-2">
-          <dt className="text-[12px] text-muted">{tr("Past raqobat")}</dt>
-          <dd className="flex items-center gap-1.5 font-display text-[18px] font-extrabold text-ink tabular">
-            <span className="size-2.5 rounded-full" style={{ background: mapColor(Math.pow(t, 1.35)) }} aria-hidden />
-            {fmtPct(region.low_comp_share)}
-          </dd>
-        </div>
-        <div className="rounded-xl bg-white/75 px-2.5 py-2">
-          <dt className="text-[12px] text-muted">{tr("Navbatda")}</dt>
-          <dd className="font-display text-[18px] font-extrabold text-ink tabular">{fmtInt(region.queue_count)}</dd>
-        </div>
-      </dl>
+      <RegionFacts code={region.code} className="mt-3" />
 
       <h3 className="mt-4 text-[12.5px] font-semibold uppercase tracking-wide text-muted">{tr("Eng xavfli holatlar")}</h3>
       {q.loading && !q.data ? (

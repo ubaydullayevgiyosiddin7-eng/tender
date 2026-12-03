@@ -54,6 +54,8 @@ interface AgentCase {
   processed_at: string;
   signals: AgentSignal[];
   score: number;
+  /** score shown in the queue and on the lot page (same rule); absent on older payloads */
+  lot_score?: number;
   agent_score: number | null;
   registry_link: boolean;
   registry_note_uz: string | null;
@@ -464,8 +466,8 @@ function LotCard({ group, evs, c, known, masked, text }: { group: LotGroup; evs:
         <div className="flex shrink-0 items-center gap-3 sm:flex-col sm:items-end">
           {c && (
             <div className="text-[12.5px] leading-tight text-muted sm:text-right">
-              <div title={tr("Agent signallari bizning og‘irliklar bilan qayta hisoblangan")}>
-                {tr("Bizning qoida")} <b className="font-display text-[17px] tabular text-ink">{c.score}</b>
+              <div title={tr("Navbat va lot sahifasidagi ball: bizning signallar + agent signallari, bizning og‘irliklar bilan")}>
+                {tr("Bizning qoida")} <b className="font-display text-[17px] tabular text-ink">{c.lot_score ?? c.score}</b>
               </div>
               <div>
                 {tr("agent balli")} <span className="tabular">{c.agent_score ?? "—"}</span>

@@ -75,7 +75,7 @@ const PLAIN: Record<string, Plain> = {
     get: "G‘olib va zahira firmaning ta’sischisi, direktori, manzili, telefoni va emaili.",
     result: "Reestr bog‘liqligi: 21% vs 1%",
     resultLong:
-      "Jurnalistlar tekshirgan lotlarning 21% ida g‘olib va zahira firma reestrda bog‘liq chiqdi (bir manzil, ta’sischi, direktor, telefon yoki email), oddiy lotlarda — 1%. Bu ~20 baravar farq: eng kuchli, isbotlangan usulimiz.",
+      "Jurnalistlar tekshirgan lotlarning 21% ida g‘olib va zahira firma reestrda bog‘liq chiqdi (bir manzil, ta’sischi, direktor, telefon yoki email), oddiy lotlarda — 1%. Bu ~20 baravar farq: eng kuchli signalimiz (qonunbuzarlik isboti emas).",
     note: "Hozircha 208 ta lotda tekshirilgan (jurnalist holatlari va ularga o‘xshash oddiy lotlar).",
     icon: "building",
   },

@@ -14,6 +14,7 @@ import { SubmitTimeline } from "../components/lot/SubmitTimeline";
 import { RegistryCompare } from "../components/lot/RegistryCompare";
 import { getMask, maskName, maskText, registerFirms } from "../lib/mask";
 import { strengthOf } from "../lib/strength";
+import { AgentLotChip, AgentOnlyLot, AgentPanel } from "../components/lot/AgentLot";
 import { actionLabel, AuditLog, Card, FamilyTiles, NoProtocol, PairFacts, SignalDetails, useToast, vmRefs, Vm653Chips } from "../components/lot/parts";
 import { getMethodologyCached } from "../api";
 import {
@@ -65,6 +66,8 @@ function LotLoader({ lotId, role }: { lotId: string; role: "inspector" | "commis
       </GlassCard>
     );
   if (!data) return null;
+  // a lot only the NeoTech agent found (not in our data): inspector-only view from agent_cases (API 404s for commission)
+  if (data.agent_only) return role === "inspector" ? <AgentOnlyLot d={data} /> : null;
   return role === "inspector" ? <InspectorLot d={data} /> : <CommissionLot d={data} />;
 }
 
@@ -244,6 +247,7 @@ function InspectorLot({ d }: { d: LotDetail }) {
                 <IconInfo size={14} /> 4 ta signal oilasidan {firedFamilies} tasida belgi bor
               </span>
               {decisionPill}
+              {d.agent && <AgentLotChip a={d.agent} />}
               {d.from_commission && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[12.5px] font-semibold text-white">
                   <IconFlag size={12} /> {tr("Komissiyadan")}
@@ -307,6 +311,8 @@ function InspectorLot({ d }: { d: LotDetail }) {
           </ol>
         </GlassCard>
       )}
+
+      <AgentPanel d={d} />
 
       <div className="no-print flex flex-wrap gap-2 lg:hidden">
         <Button variant="secondary" className="h-10 flex-1" onClick={() => openReport(d)}>

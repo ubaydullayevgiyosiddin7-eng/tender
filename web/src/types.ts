@@ -272,6 +272,55 @@ export interface LotDetail {
   registry?: Registry | null;
   /** server-side PDF brief (inspector); falls back to window.print() when absent */
   report_url?: string | null;
+  /** inspector only (API_CONTRACT.md §14): the NeoTech agent checked this lot */
+  agent?: LotAgent | null;
+  /** inspector only: when the agent compared winner and reserve on orginfo.uz (registry_status = evaluated) */
+  registry_evaluated_at?: string | null;
+  /** inspector only: our own score before the agent's codes were added */
+  score_ours?: number;
+  /** true = the lot is not in our data; the agent found it (only agent fields are filled) */
+  agent_only?: boolean;
+  processed_at?: string | null;
+  credit?: string;
+}
+
+export interface LotAgentSignal {
+  code: string;
+  family: Family | string | null;
+  text_uz: string | null;
+  check_uz: string | null;
+  vm653: string | null;
+  /** mapped to our signal code (null = shown as text only, not scored) */
+  our_code: string | null;
+  our_label: string | null;
+  our_weight: number | null;
+}
+
+export interface LotAgent {
+  status: "agent_recommended" | "agent_watch" | string;
+  agent_score: number | null;
+  registry_status: string | null;
+  registry_note_uz: string | null;
+  processed_at: string | null;
+  mode: string | null;
+  credit: string;
+  /** our rule applied to the agent's codes */
+  score: number;
+  score_raw: number;
+  our_codes: string[];
+  /** codes that enter the queue / lot score (recommended: all mapped; watch: only an evaluated registry link) */
+  counted_codes: string[];
+  signals: LotAgentSignal[];
+  evidence_uz: string[];
+  checks_uz: string[];
+  source_urls: string[];
+  registry_link: boolean;
+  registry_hits_uz: string[];
+  registry_text_uz: string | null;
+  registry_evaluated_at: string | null;
+  winner_stir: string | null;
+  reserve_stir: string | null;
+  in_our_data: boolean;
 }
 
 /* ---------------- v2: groups ---------------- */

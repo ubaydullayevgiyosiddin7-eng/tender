@@ -1,8 +1,7 @@
 import { Link } from "react-router";
 import { useRole } from "../context/RoleContext";
-import { getOverview, orientArcs, prefetchQueue } from "../api";
+import { getOverview, prefetchQueue } from "../api";
 import { useEffect, useState } from "react";
-import type { Arc } from "../types";
 import { useAsync } from "../lib/useAsync";
 import { fmtDate, fmtDec, fmtInt, fmtSom } from "../lib/format";
 import { ButtonLink, EmptyState, ErrorState, GlassCard, KpiCard, KpiGlyph, SkeletonRows } from "../components/ui";
@@ -13,6 +12,7 @@ import { DataFlowSection } from "../components/DataFlow";
 import { KeyFactsSection } from "../components/KeyFacts";
 import { MethodologyDialog } from "../components/MethodologyDialog";
 import { RegionPanel } from "../components/RegionPanel";
+import { AgentHomeCard } from "../components/AgentHomeCard";
 import { useLocation } from "react-router";
 import { CommissionHome } from "./CommissionHome";
 import { IconArrowRight, IconChart } from "../components/Icons";
@@ -51,18 +51,9 @@ function InspectorHome() {
   useEffect(() => {
     if (data) prefetchQueue("inspector"); // after the overview (backend serialises requests); /navbat then opens from cache
   }, [data]);
-  const [arcs, setArcs] = useState<Arc[] | null>(null);
+  // arcs: the map draws time-directed arcs from /api/map/events; overview arcs are only its offline fallback
   const [sel, setSel] = useState<string | null>(null);
   const selStat = sel ? data?.regions.find((r) => r.code === sel) : undefined;
-  useEffect(() => {
-    if (!data) return;
-    let alive = true;
-    setArcs(data.arcs);
-    orientArcs(data.arcs).then((o) => alive && setArcs(o)).catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [data]);
   const k = data?.kpis;
   const kt = data?.kpi_trends;
   const delta = k?.new_protocols_delta_pct;
@@ -146,7 +137,7 @@ function InspectorHome() {
           <h2 id="map-title" className="sr-only">
             {tr("Viloyatlar xaritasi")}
           </h2>
-          <UzMap regions={data?.regions ?? []} arcs={arcs ?? data?.arcs ?? []} onSelect={(c) => setSel((s) => (s === c ? null : c))} selected={sel} />
+          <UzMap regions={data?.regions ?? []} arcs={data?.arcs ?? []} onSelect={(c) => setSel((s) => (s === c ? null : c))} selected={sel} />
           <div className="mt-1 flex flex-col gap-1.5 px-1 sm:flex-row sm:items-end sm:justify-between">
             <MapLegend regions={data?.regions ?? []} arcCount={data?.arcs.length ?? 0} />
             <div className="shrink-0 text-[10.5px] text-faint">{tr("Chegaralar: geoBoundaries · © OpenStreetMap (ODbL)")}</div>
@@ -155,7 +146,7 @@ function InspectorHome() {
 
         {selStat && data ? (
           <div className="order-2 min-w-0 self-stretch lg:order-none lg:mt-1 lg:self-start">
-            <RegionPanel region={selStat} regions={data.regions} arcs={arcs ?? data.arcs} onClose={() => setSel(null)} />
+            <RegionPanel region={selStat} arcs={data.arcs} onClose={() => setSel(null)} />
           </div>
         ) : (
         <GlassCard className="order-3 flex min-w-0 flex-col self-stretch p-5 lg:order-none lg:mt-1 lg:self-start">
@@ -179,6 +170,9 @@ function InspectorHome() {
         </GlassCard>
         )}
       </div>
+
+      {/* Automatic agent (NeoTech): last run in one line, opens /agent (no nav tab) */}
+      <AgentHomeCard className="order-4 lg:order-3" />
 
       {/* Trend */}
       <DataFlowSection />
