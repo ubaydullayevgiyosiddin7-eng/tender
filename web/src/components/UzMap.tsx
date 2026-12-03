@@ -1,14 +1,27 @@
 import { useEffect, useId, useMemo, useState, type MouseEvent as RMouseEvent } from "react";
-import { useNavigate } from "react-router";
-import { geoContains, geoMercator, geoPath, type GeoStream, type GeoStreamWrapper } from "d3-geo";
+import { Link, useNavigate } from "react-router";
+import { geoMercator, geoPath, type GeoStream, type GeoStreamWrapper } from "d3-geo";
 import type { Feature, FeatureCollection, MultiPolygon, Polygon } from "geojson";
 import type { Arc, RegionStat } from "../types";
 import { mapColor, wallColor } from "../lib/risk";
 import { regionMeta } from "../lib/regions";
-import { fmtInt, fmtPct } from "../lib/format";
+import { clean, fmtInt, fmtPct } from "../lib/format";
 import { useElementWidth, useReducedMotion } from "../lib/useAsync";
-import { MapFlows } from "./MapFlows";
+import { maskName, useMask } from "../lib/mask";
 import { tr } from "../lib/i18n";
+import { kindLabel, useMapEvents, type MapArc, type MapEvents, type MapPulse, type MapRegion } from "./map/mapData";
+import { ArcFlows, type ArcGeom } from "./map/ArcFlows";
+import { QueuePulses, layoutPulses, pulseGap, type PulseGeom } from "./map/QueuePulses";
+import { ReplayFlashes, ReplayTicker, useReplay } from "./map/Replay";
+
+/*
+ * Home map. Every visual is backed by data (GET /api/map/events, falls back to /api/overview when absent):
+ * - region fill: share of lots with <= 2 bidders over the last 90 days (relative scale, legend shows min/max);
+ * - arcs: every row of arcs.parquet = one suspicious group that won lots in both regions; width = lots;
+ *   comet + arrowhead run in time order (the group won in the first region earlier);
+ * - pulses: one marker per case in today's inspector queue, click opens the lot; blue diamond = from a commission member;
+ * - replay: steps through the days of the active window and flashes regions with new protocols that day.
+ */
 
 type RegionFeature = Feature<Polygon | MultiPolygon, { iso: string }>;
 type FC = FeatureCollection<Polygon | MultiPolygon, { iso: string }>;
@@ -48,50 +61,61 @@ const ANCHOR: Record<string, [number, number]> = {
   "UZ-FA": [71.62, 40.36],
 };
 
-const SQUASH = 0.8;
+const SQUASH = 0.8; // flattens latitude for a gentle "tilted relief" perspective
 /** Small regions whose labels collide on narrow screens (tap shows the tooltip instead). */
 const COMPACT_HIDE = new Set(["UZ-SI", "UZ-NG", "UZ-AN", "UZ-TO"]);
 /** Small regions: name only, no permanent badge (details in the tooltip). */
-const SMALL = new Set(["UZ-SI", "UZ-TO", "UZ-NG", "UZ-AN", "UZ-FA", "UZ-XO"]); // flattens latitude for a gentle "tilted relief" perspective
-
-function mulberry32(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function bboxOf(f: RegionFeature): [number, number, number, number] {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
-  for (const poly of polys)
-    for (const [x, y] of poly[0]) {
-      if (x < x0) x0 = x;
-      if (y < y0) y0 = y;
-      if (x > x1) x1 = x;
-      if (y > y1) y1 = y;
-    }
-  return [x0, y0, x1, y1];
-}
+const SMALL = new Set(["UZ-SI", "UZ-TO", "UZ-NG", "UZ-AN", "UZ-FA", "UZ-XO"]);
 
 interface Tip {
   x: number;
   y: number;
   code: string;
-  kind: "region" | "arc";
-  arc?: Arc;
+  kind: "region" | "arc" | "pulse";
+  arc?: MapArc;
+  pulse?: PulseGeom;
+  pinned?: boolean;
 }
+
+/** Overview arcs (fallback when /api/map/events is unavailable): no direction or group facts. */
+const fromOverviewArc = (a: Arc): MapArc => ({
+  ...a,
+  kind: "",
+  n_firms: 0,
+  group_lots: 0,
+  direction: "none",
+  first_from: null,
+  first_to: null,
+  firms_both: 0,
+  top_firms: [],
+});
+
+/** Fill metric per region: events (<= 2 bidders, 90 days) or the overview share as a fallback. */
+function useFill(regions: RegionStat[], ev: MapEvents | null) {
+  return useMemo(() => {
+    const m = new Map<string, number>();
+    if (ev) ev.regions.forEach((r) => r.low_comp_share !== null && m.set(r.code, r.low_comp_share));
+    else regions.forEach((r) => m.set(r.code, r.low_comp_share));
+    const v = [...m.values()];
+    const min = v.length ? Math.min(...v) : 0;
+    const max = v.length ? Math.max(...v) : 1;
+    return { m, min, max };
+  }, [regions, ev]);
+}
+
+const arcLabel = (a: MapArc) =>
+  `${a.group_id} ${tr("guruh")}${a.n_firms ? `: ${a.n_firms} ${tr("firma")}` : ""}, ${a.lots} lot, ${regionMeta(a.from)?.short ?? a.from} → ${regionMeta(a.to)?.short ?? a.to}`;
 
 export function UzMap({ regions, arcs, onSelect, selected }: { regions: RegionStat[]; arcs: Arc[]; onSelect?: (code: string) => void; selected?: string | null }) {
   const [wrapRef, width] = useElementWidth<HTMLDivElement>();
   const [geo, setGeo] = useState<FC | null>(null);
   const [geoErr, setGeoErr] = useState(false);
   const [hover, setHover] = useState<Tip | null>(null);
+  const [pin, setPin] = useState<Tip | null>(null);
   const [paused, setPaused] = useState(false);
+  const ev = useMapEvents();
+  const evData = ev.data;
+  useMask(); // re-render firm names when the demo mask is toggled
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
@@ -128,15 +152,12 @@ export function UzMap({ regions, arcs, onSelect, selected }: { regions: RegionSt
   }, []);
 
   const byCode = useMemo(() => new Map(regions.map((r) => [r.code, r])), [regions]);
-  const [minS, maxS] = useMemo(() => {
-    const v = regions.map((r) => r.low_comp_share);
-    return v.length ? [Math.min(...v), Math.max(...v)] : [0, 1];
-  }, [regions]);
+  const evByCode = useMemo(() => new Map((evData?.regions ?? []).map((r) => [r.code, r])), [evData]);
+  const fill = useFill(regions, evData);
   const tOf = (code: string) => {
-    const r = byCode.get(code);
-    return r ? Math.pow((r.low_comp_share - minS) / (maxS - minS || 1), 1.35) : -1;
+    const s = fill.m.get(code);
+    return s === undefined ? -1 : Math.pow((s - fill.min) / (fill.max - fill.min || 1), 1.35);
   };
-  const maxRisky = useMemo(() => Math.max(1, ...regions.map((r) => r.risky_count)), [regions]);
 
   const compact = width > 0 && width < 620;
   const height = Math.round(Math.max(260, Math.min(width * (compact ? 0.95 : 0.555), 610)));
@@ -180,39 +201,15 @@ export function UzMap({ regions, arcs, onSelect, selected }: { regions: RegionSt
     return { feats, project };
   }, [geo, width, height, compact, depth]);
 
-  // Sparkles: seeded random points inside each region (in lon/lat; independent of size).
-  const sparklesLL = useMemo(() => {
-    if (!geo) return [];
-    const out: { ll: [number, number]; r: number; delay: number; code: string }[] = [];
-    (geo.features as RegionFeature[]).forEach((f, fi) => {
-      const stat = byCode.get(f.properties.iso);
-      if (!stat) return;
-      const n = Math.min(14, Math.round(stat.risky_count / 3));
-      const rnd = mulberry32(1000 + fi * 97);
-      const [x0, y0, x1, y1] = bboxOf(f);
-      let tries = 0;
-      let made = 0;
-      while (made < n && tries < 400) {
-        tries++;
-        const ll: [number, number] = [x0 + rnd() * (x1 - x0), y0 + rnd() * (y1 - y0)];
-        if (geoContains(f, ll)) {
-          out.push({ ll, r: 0.9 + rnd() * 1.4, delay: rnd() * 3.2, code: f.properties.iso });
-          made++;
-        }
-      }
-    });
-    return out;
-  }, [geo, byCode]);
-
-  const MAX_ARCS = 6;
-  const shownArcs = useMemo(() => [...arcs].sort((a, b) => b.lots - a.lots || b.amount_som - a.amount_som).slice(0, MAX_ARCS), [arcs]);
-  const arcGeom = useMemo(() => {
+  // Arcs: ALL rows of arcs.parquet (12), drawn source (earlier) -> target (later).
+  const mapArcs = useMemo<MapArc[]>(() => evData?.arcs ?? arcs.map(fromOverviewArc), [evData, arcs]);
+  const arcGeom = useMemo<ArcGeom[]>(() => {
     if (!geom) return [];
-    return shownArcs
+    return mapArcs
       .map((a, i) => {
-        const pa = geom.project(ANCHOR[a.from] ?? [0, 0]);
-        const pb = geom.project(ANCHOR[a.to] ?? [0, 0]);
         if (!ANCHOR[a.from] || !ANCHOR[a.to]) return null;
+        const pa = geom.project(ANCHOR[a.from]);
+        const pb = geom.project(ANCHOR[a.to]);
         const dx = pb[0] - pa[0];
         const dy = pb[1] - pa[1];
         const dist = Math.hypot(dx, dy);
@@ -222,383 +219,485 @@ export function UzMap({ regions, arcs, onSelect, selected }: { regions: RegionSt
           nx = -nx;
           ny = -ny;
         }
-        const bend = Math.min(dist * 0.42, 190 * k);
+        const bend = Math.min(dist * 0.38, 170 * k);
         const c: [number, number] = [(pa[0] + pb[0]) / 2 + nx * bend, (pa[1] + pb[1]) / 2 + ny * bend];
         const d = `M${pa[0].toFixed(1)},${pa[1].toFixed(1)} Q${c[0].toFixed(1)},${c[1].toFixed(1)} ${pb[0].toFixed(1)},${pb[1].toFixed(1)}`;
-        return { a, i, pa, pb, c, d, dist };
+        const len = (dist + Math.hypot(c[0] - pa[0], c[1] - pa[1]) + Math.hypot(pb[0] - c[0], pb[1] - c[1])) / 2;
+        return { a, i, pa, pb, d, len };
       })
-      .filter((x): x is NonNullable<typeof x> => !!x);
-  }, [shownArcs, geom, k]);
+      .filter((x): x is ArcGeom => !!x);
+  }, [mapArcs, geom, k]);
 
-  const go = (code: string) => (onSelect ? onSelect(code) : nav(`/navbat?region=${encodeURIComponent(code)}`));
+  // Pulses: today's queue cases at their region.
+  const pulses = useMemo<PulseGeom[]>(() => {
+    if (!geom || !evData) return [];
+    const anchors = new Map(geom.feats.map((f) => [f.code, f.anchor]));
+    return layoutPulses(evData.pulses, (c) => anchors.get(c), k);
+  }, [geom, evData, k]);
+
+  // Replay of the active window.
+  const days = evData?.days ?? [];
+  const replay = useReplay(days, reduced, paused);
+  const day = days[replay.idx];
+
+  const go = (code: string) => {
+    setPin(null);
+    if (onSelect) onSelect(code);
+    else nav(`/navbat?region=${encodeURIComponent(code)}`);
+  };
+  const openArc = (g: ArcGeom) => nav(`/guruh/${encodeURIComponent(g.a.group_id)}`);
+  const openPulse = (g: PulseGeom) => nav(`/lot/${encodeURIComponent(g.p.lot_id)}`);
   const top5 = useMemo(() => new Set([...regions].sort((a, b) => b.risky_count - a.risky_count).slice(0, 5).map((r) => r.code)), [regions]);
 
-  const tipFromEvent = (e: RMouseEvent, code: string, kind: Tip["kind"], arc?: Arc) => {
+  const tipFromEvent = (e: RMouseEvent, code: string, kind: Tip["kind"], extra: Partial<Tip> = {}) => {
     const box = (e.currentTarget as Element).closest("[data-map-wrap]")?.getBoundingClientRect();
     if (!box) return;
-    setHover({ x: e.clientX - box.left, y: e.clientY - box.top, code, kind, arc });
+    setHover({ x: e.clientX - box.left, y: e.clientY - box.top, code, kind, ...extra });
+  };
+  const onArcTap = (e: RMouseEvent, g: ArcGeom) => {
+    const touch = (e.nativeEvent as PointerEvent).pointerType === "touch";
+    if (!touch) return openArc(g);
+    // touch: first tap pins the tooltip (with a link), a second tap on the same arc opens the group
+    if (pin?.kind === "arc" && pin.arc === g.a) return openArc(g);
+    const box = (e.currentTarget as Element).closest("[data-map-wrap]")?.getBoundingClientRect();
+    if (!box) return;
+    setPin({ x: e.clientX - box.left, y: e.clientY - box.top, code: g.a.from, kind: "arc", arc: g.a, pinned: true });
   };
 
+  const tip = pin ?? hover;
   const hoveredFeat = geom?.feats.find((f) => f.code === (hover?.kind === "region" ? hover.code : selected));
-  const hoverArc = hover?.kind === "arc" ? arcGeom.find((g) => g.a === hover.arc)?.i ?? null : null;
-  const hottest = useMemo(() => [...regions].sort((x, y) => y.low_comp_share - x.low_comp_share)[0], [regions]);
-  const hotFeat = hottest ? geom?.feats.find((f) => f.code === hottest.code) : undefined;
+  const hoverArc = tip?.kind === "arc" ? arcGeom.find((g) => g.a === tip.arc)?.i ?? null : null;
+  const hottestCode = useMemo(() => [...fill.m.entries()].sort((x, y) => y[1] - x[1])[0]?.[0], [fill]);
+  const hotFeat = hottestCode ? geom?.feats.find((f) => f.code === hottestCode) : undefined;
   const P = (s: string) => `${uid}-${s}`;
   // re-apply SMIL pause once the SVG exists (geometry loads asynchronously)
   useEffect(() => {
     const svg = wrapRef.current?.querySelector<SVGSVGElement>("svg[data-map-anim]");
     if (svg && "pauseAnimations" in svg) (paused ? svg.pauseAnimations() : svg.unpauseAnimations());
-  }, [paused, geom, wrapRef]);
+  }, [paused, geom, wrapRef, evData]);
+
+  const ready = geom && ev.settled;
+  const unplaced = evData ? evData.pulses.filter((p) => !p.region).length : 0;
+  const ticker =
+    ready && evData && days.length > 1 ? (
+      <ReplayTicker
+        days={days}
+        idx={replay.idx}
+        playing={replay.playing}
+        onToggle={() => replay.setPlaying(!replay.playing)}
+        onPick={(i) => {
+          replay.setIdx(i);
+          replay.setPlaying(false);
+        }}
+        windowDays={evData.window_days}
+        className={compact ? "mx-2 mt-1" : "absolute bottom-1 left-2 z-10 w-[min(340px,40%)]"}
+      />
+    ) : null;
 
   return (
-    <div ref={wrapRef} data-map-wrap className={`relative w-full select-none${paused ? " anim-paused" : ""}`} style={{ height: width ? height : 420 }}>
-      {!geom && !geoErr && <div className="skeleton absolute inset-6 rounded-[40px] opacity-70" aria-label={tr("Xarita yuklanmoqda")} />}
-      {geoErr && (
-        <div className="absolute inset-0 grid place-items-center text-sm text-muted" role="alert">
-          Xarita chegaralarini yuklab bo‘lmadi.{" "}
-          <button className="ml-1 font-semibold text-primary underline" onClick={() => location.reload()}>
-            {tr("Qayta yuklash")}
-          </button>
-        </div>
-      )}
-      {geom && (
-        <svg
-          width={width}
-          height={height}
-          viewBox={`0 0 ${width} ${height}`}
-          role="group"
-          aria-label="O‘zbekiston viloyatlari xaritasi: rang — past raqobatli savdolar ulushi, nuqtalar — kuzatuvdagi lotlar, yoylar — bir necha viloyatda yutgan shubhali guruhlar"
-          className="fade-up block overflow-visible"
-          style={{ position: "absolute", inset: 0, willChange: "transform" }}
-          onMouseLeave={() => setHover(null)}
-        >
-          <defs>
-            {geom.feats.map((f) => (
-              <path key={f.code} id={P(f.code)} d={f.d} />
-            ))}
-            <clipPath id={P("land")}>
+    <div>
+      <div ref={wrapRef} data-map-wrap className={`relative w-full select-none${paused ? " anim-paused" : ""}`} style={{ height: width ? height : 420 }}>
+        {!ready && !geoErr && <div className="skeleton absolute inset-6 rounded-[40px] opacity-70" aria-label={tr("Xarita yuklanmoqda")} />}
+        {geoErr && (
+          <div className="absolute inset-0 grid place-items-center text-sm text-muted" role="alert">
+            Xarita chegaralarini yuklab bo‘lmadi.{" "}
+            <button className="ml-1 font-semibold text-primary underline" onClick={() => location.reload()}>
+              {tr("Qayta yuklash")}
+            </button>
+          </div>
+        )}
+        {ready && (
+          <svg
+            width={width}
+            height={height}
+            viewBox={`0 0 ${width} ${height}`}
+            role="group"
+            aria-label="O‘zbekiston viloyatlari xaritasi: rang — so‘nggi 90 kunda 2 va undan kam ishtirokchili lotlar ulushi, nuqtalar — bugungi navbatdagi holatlar, yoylar — ikki viloyatda lot yutgan shubhali guruhlar"
+            className="fade-up block overflow-visible"
+            style={{ position: "absolute", inset: 0, willChange: "transform" }}
+            onMouseLeave={() => setHover(null)}
+          >
+            <defs>
               {geom.feats.map((f) => (
-                <use key={f.code} href={`#${P(f.code)}`} />
+                <path key={f.code} id={P(f.code)} d={f.d} />
               ))}
-            </clipPath>
-            <linearGradient id={P("sheen")} x1="0" y1="0" x2="0.35" y2="1">
-              <stop offset="0" stopColor="#fff" stopOpacity=".55" />
-              <stop offset=".45" stopColor="#fff" stopOpacity=".12" />
-              <stop offset="1" stopColor="#2a3f7a" stopOpacity=".08" />
-            </linearGradient>
-            <radialGradient id={P("spark")}>
-              <stop offset="0" stopColor="#fff" stopOpacity="1" />
-              <stop offset=".35" stopColor="#fffbe8" stopOpacity=".85" />
-              <stop offset="1" stopColor="#fff" stopOpacity="0" />
-            </radialGradient>
-            <filter id={P("shadow")} x="-10%" y="-10%" width="120%" height="140%">
-              <feGaussianBlur stdDeviation={compact ? 6 : 14} />
-            </filter>
-            <filter id={P("halo")} x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation={compact ? 8 : 22} />
-            </filter>
-            <filter id={P("glow")} x="-50%" y="-50%" width="200%" height="200%">
-              <feGaussianBlur stdDeviation="3" />
-            </filter>
-            <filter id={P("lift")} x="-20%" y="-20%" width="140%" height="150%">
-              <feDropShadow dx="0" dy="6" stdDeviation="7" floodColor="#1d2f6b" floodOpacity=".28" />
-            </filter>
-            <marker id={P("arrow")} viewBox="0 0 10 10" refX="9" refY="5" markerWidth={10 * Math.max(0.8, k)} markerHeight={10 * Math.max(0.8, k)} markerUnits="userSpaceOnUse" orient="auto">
-              <path d="M0,1 L10,5 L0,9 L2.6,5 Z" fill="#ef6a55" />
-            </marker>
-            <radialGradient id={P("base")} cx="50%" cy="50%" r="50%">
-              <stop offset="0" stopColor="#ffffff" stopOpacity=".95" />
-              <stop offset=".55" stopColor="#e9f0ff" stopOpacity=".55" />
-              <stop offset="1" stopColor="#e9f0ff" stopOpacity="0" />
-            </radialGradient>
-            {arcGeom.map(({ i, pa, pb }) => (
-              <linearGradient key={i} id={P(`arc${i}`)} gradientUnits="userSpaceOnUse" x1={pa[0]} y1={pa[1]} x2={pb[0]} y2={pb[1]}>
-                <stop offset="0" stopColor="#4d86ff" />
-                <stop offset=".55" stopColor="#9b7cf4" />
-                <stop offset="1" stopColor="#ef6a55" />
+              <clipPath id={P("land")}>
+                {geom.feats.map((f) => (
+                  <use key={f.code} href={`#${P(f.code)}`} />
+                ))}
+              </clipPath>
+              <linearGradient id={P("sheen")} x1="0" y1="0" x2="0.35" y2="1">
+                <stop offset="0" stopColor="#fff" stopOpacity=".55" />
+                <stop offset=".45" stopColor="#fff" stopOpacity=".12" />
+                <stop offset="1" stopColor="#2a3f7a" stopOpacity=".08" />
               </linearGradient>
-            ))}
-          </defs>
+              <filter id={P("shadow")} x="-10%" y="-10%" width="120%" height="140%">
+                <feGaussianBlur stdDeviation={compact ? 6 : 14} />
+              </filter>
+              <filter id={P("halo")} x="-30%" y="-30%" width="160%" height="160%">
+                <feGaussianBlur stdDeviation={compact ? 8 : 22} />
+              </filter>
+              <filter id={P("lift")} x="-20%" y="-20%" width="140%" height="150%">
+                <feDropShadow dx="0" dy="6" stdDeviation="7" floodColor="#1d2f6b" floodOpacity=".28" />
+              </filter>
+              <marker id={P("arrow")} viewBox="0 0 10 10" refX="9" refY="5" markerWidth={10 * Math.max(0.8, k)} markerHeight={10 * Math.max(0.8, k)} markerUnits="userSpaceOnUse" orient="auto">
+                <path d="M0,1 L10,5 L0,9 L2.6,5 Z" fill="#ef6a55" />
+              </marker>
+              <radialGradient id={P("base")} cx="50%" cy="50%" r="50%">
+                <stop offset="0" stopColor="#ffffff" stopOpacity=".95" />
+                <stop offset=".55" stopColor="#e9f0ff" stopOpacity=".55" />
+                <stop offset="1" stopColor="#e9f0ff" stopOpacity="0" />
+              </radialGradient>
+              {arcGeom.map(({ i, pa, pb }) => (
+                <linearGradient key={i} id={P(`arc${i}`)} gradientUnits="userSpaceOnUse" x1={pa[0]} y1={pa[1]} x2={pb[0]} y2={pb[1]}>
+                  <stop offset="0" stopColor="#4d86ff" />
+                  <stop offset=".55" stopColor="#9b7cf4" />
+                  <stop offset="1" stopColor="#ef6a55" />
+                </linearGradient>
+              ))}
+            </defs>
 
-          {/* glass base under the relief */}
-          <ellipse cx={width / 2} cy={height * 0.6} rx={width * 0.5} ry={height * 0.42} fill={`url(#${P("base")})`} pointerEvents="none" />
+            {/* glass base under the relief */}
+            <ellipse cx={width / 2} cy={height * 0.6} rx={width * 0.5} ry={height * 0.42} fill={`url(#${P("base")})`} pointerEvents="none" />
 
-          {/* warm halo under the hottest regions */}
-          <g filter={`url(#${P("halo")})`} opacity=".55" pointerEvents="none">
-            {geom.feats.map((f) => {
-              const t = tOf(f.code);
-              return t > 0.6 ? <use key={f.code} href={`#${P(f.code)}`} fill={mapColor(t)} transform={`translate(0 ${depth})`} /> : null;
-            })}
-          </g>
-
-          {/* soft floor shadow */}
-          <g transform={`translate(0 ${depth + (compact ? 6 : 16)})`} opacity=".42" filter={`url(#${P("shadow")})`}>
-            {geom.feats.map((f) => (
-              <use key={f.code} href={`#${P(f.code)}`} fill="#6d83c4" />
-            ))}
-          </g>
-
-          {/* extruded side walls */}
-          {Array.from({ length: depth }, (_, li) => depth - li).map((dy) => (
-            <g key={dy} transform={`translate(0 ${dy})`}>
+            {/* warm halo under the regions with the highest low-competition share */}
+            <g filter={`url(#${P("halo")})`} opacity=".55" pointerEvents="none">
               {geom.feats.map((f) => {
                 const t = tOf(f.code);
-                return <use key={f.code} href={`#${P(f.code)}`} fill={t < 0 ? "#b9c6dc" : wallColor(t)} />;
+                return t > 0.6 ? <use key={f.code} href={`#${P(f.code)}`} fill={mapColor(t)} transform={`translate(0 ${depth})`} /> : null;
               })}
             </g>
-          ))}
-          <g transform="translate(0 1)" opacity=".5">
-            {geom.feats.map((f) => (
-              <use key={f.code} href={`#${P(f.code)}`} fill="none" stroke="#fff" strokeWidth="1" />
-            ))}
-          </g>
 
-          {/* top faces (interactive) */}
-          <g>
-            {geom.feats.map((f) => {
-              const t = tOf(f.code);
-              const stat = byCode.get(f.code);
-              const meta = regionMeta(f.code);
-              const label = stat
-                ? `${meta?.full ?? stat.name}: ${fmtInt(stat.deals)} ta savdo, past raqobat ${fmtPct(stat.low_comp_share)}, navbatda ${stat.queue_count} ta. Navbatni ochish`
-                : meta?.full ?? f.code;
-              return (
-                <use
-                  key={f.code}
-                  href={`#${P(f.code)}`}
-                  className="map-region"
-                  fill={t < 0 ? "#dfe6f2" : mapColor(t)}
-                  stroke="#fff"
-                  strokeOpacity=".95"
-                  strokeWidth={compact ? 0.9 : 1.4}
-                  strokeLinejoin="round"
-                  tabIndex={0}
-                  role="link"
-                  aria-label={label}
-                  onMouseMove={(e) => tipFromEvent(e, f.code, "region")}
-                  onClick={() => go(f.code)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      go(f.code);
-                    }
-                  }}
-                  onFocus={() => setHover({ x: f.anchor[0], y: f.anchor[1], code: f.code, kind: "region" })}
-                  onBlur={() => setHover(null)}
-                />
-              );
-            })}
-          </g>
-
-          {/* glass sheen */}
-          <rect x="0" y="0" width={width} height={height} fill={`url(#${P("sheen")})`} clipPath={`url(#${P("land")})`} pointerEvents="none" />
-
-          {/* hovered region lifted */}
-          {hoveredFeat && (
-            <g pointerEvents="none" transform="translate(0 -4)" filter={`url(#${P("lift")})`}>
-              <use
-                href={`#${P(hoveredFeat.code)}`}
-                fill={tOf(hoveredFeat.code) < 0 ? "#e8eef8" : mapColor(tOf(hoveredFeat.code))}
-                stroke="#fff"
-                strokeWidth="2.4"
-              />
-              <use href={`#${P(hoveredFeat.code)}`} fill="#fff" fillOpacity=".16" />
+            {/* soft floor shadow */}
+            <g transform={`translate(0 ${depth + (compact ? 6 : 16)})`} opacity=".42" filter={`url(#${P("shadow")})`}>
+              {geom.feats.map((f) => (
+                <use key={f.code} href={`#${P(f.code)}`} fill="#6d83c4" />
+              ))}
             </g>
-          )}
 
-        </svg>
-      )}
-
-      {/* animated overlay: sparkles, flows, pulses (separate layer so the relief is never repainted per frame) */}
-      {geom && (
-        <svg data-map-anim width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden className="block overflow-visible" style={{ position: "absolute", inset: 0, willChange: "transform" }} pointerEvents="none">
-          {/* sparkles: individual watched lots */}
-          <g pointerEvents="none">
-            {sparklesLL.map((s, i) => {
-              const [x, y] = geom.project(s.ll);
-              const r = s.r * k * 1.25;
-              return (
-                <g key={i} className={reduced ? undefined : "map-twinkle"} style={{ animationDelay: `${s.delay}s` }}>
-                  <circle cx={x} cy={y} r={r * 3.2} fill={`url(#${P("spark")})`} opacity=".7" />
-                  <circle cx={x} cy={y} r={r * 0.75} fill="#fff" />
-                </g>
-              );
-            })}
-          </g>
-
-          {/* flows: same suspicious group winning in several regions (source -> target) */}
-          <MapFlows
-            arcs={arcGeom}
-            layer="arcs"
-            reduced={reduced}
-            k={k}
-            P={P}
-            hover={hoverArc}
-            onHover={(e, g) => tipFromEvent(e, g.a.from, "arc", g.a)}
-            onLeave={() => setHover(null)}
-            onOpen={(g) => nav(`/guruh/${encodeURIComponent(g.a.group_id)}`)}
-          />
-
-          {/* pulsing dots: risky lots per region */}
-          <g pointerEvents="none">
-            {geom.feats.map((f) => {
-              const stat = byCode.get(f.code);
-              if (!stat || stat.risky_count <= 0 || f.code === "UZ-TK") return null;
-              const t = tOf(f.code);
-              const r = (2.6 + Math.sqrt(stat.risky_count / maxRisky) * 5.2) * k;
-              const color = t > 0.62 ? "#ef5d4c" : t > 0.35 ? "#f2a33a" : "#2fb3a6";
-              const [x, y] = f.anchor;
-              return (
-                <g key={f.code}>
-                  <circle cx={x} cy={y} r={r * 1.1} fill="none" stroke={color} strokeWidth="1.6" className="map-pulse" style={{ animationDelay: `${(t * 2.2).toFixed(2)}s` }} />
-                  <circle cx={x} cy={y} r={r * 2.6} fill={`url(#${P(`dg${f.code}`)})`} />
-                  <defs>
-                    <radialGradient id={P(`dg${f.code}`)}>
-                      <stop offset="0" stopColor={color} stopOpacity=".35" />
-                      <stop offset="1" stopColor={color} stopOpacity="0" />
-                    </radialGradient>
-                  </defs>
-                  <circle cx={x} cy={y} r={r} fill={color} stroke="#fff" strokeWidth={1.8} />
-                  <circle cx={x - r * 0.28} cy={y - r * 0.3} r={r * 0.36} fill="#fff" opacity=".75" />
-                </g>
-              );
-            })}
-          </g>
-
-          <MapFlows arcs={arcGeom} layer="impacts" reduced={reduced} k={k} P={P} hover={hoverArc} />
-
-        </svg>
-      )}
-
-      {/* static top layer: labels + Toshkent shahri callout */}
-      {geom && (
-        <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden className="block overflow-visible" style={{ position: "absolute", inset: 0, willChange: "transform" }} pointerEvents="none">
-          {/* labels */}
-          <g pointerEvents="none">
-            {geom.feats.map((f) => {
-              if (f.code === "UZ-TK") return null;
-              if (compact && COMPACT_HIDE.has(f.code)) return null;
-              if (!compact && (f.code === "UZ-TO" || f.code === "UZ-SI")) return null; // small: hover tooltip only
-              const small = SMALL.has(f.code);
-              const stat = byCode.get(f.code);
-              const meta = regionMeta(f.code);
-              const name = meta?.short ?? f.code;
-              const [x, y] = f.anchor;
-              const fs = (compact ? 10 : 14) * (compact ? 1 : k);
-              const ly = y - (compact ? 9 : 14) * k - 2;
-              const count = stat?.risky_count;
-              const pillText = count !== undefined ? tr("kuzatuvda {n}", { n: count }) : "";
-              const pillW = (pillText.length * 6.3 + 14) * k;
-              const pillH = (compact ? 13 : 17) * (compact ? 1 : k);
-              return (
-                <g key={f.code}>
-                  <text
-                    x={x}
-                    y={ly}
-                    textAnchor="middle"
-                    fontSize={fs}
-                    fontWeight={700}
-                    fill="#13234b"
-                    stroke="#fff"
-                    strokeWidth={3.2}
-                    strokeOpacity=".85"
-                    paintOrder="stroke"
-                    style={{ fontFamily: "var(--font-display)", letterSpacing: "-0.01em" }}
-                  >
-                    {name}
-                  </text>
-                  {count !== undefined && !compact && !small && (top5.has(f.code) || hover?.code === f.code || selected === f.code) && (
-                    <g transform={`translate(${x} ${y + 12 * k + pillH / 2})`}>
-                      <rect x={-pillW / 2} y={-pillH / 2} width={pillW} height={pillH} rx={pillH / 2} fill="#fff" fillOpacity=".88" stroke="#fff" />
-                      <text y={4 * k} textAnchor="middle" fontSize={11 * k} fontWeight={700} fill="#13234b" style={{ fontFamily: "var(--font-display)" }}>
-                        {pillText}
-                      </text>
-                    </g>
-                  )}
-                </g>
-              );
-            })}
-          </g>
-
-          {/* Toshkent shahri: tiny polygon → marker + callout */}
-          {(() => {
-            const f = geom.feats.find((x) => x.code === "UZ-TK");
-            if (!f) return null;
-            const stat = byCode.get("UZ-TK");
-            const [x, y] = f.anchor;
-            const bx = x - (compact ? 22 : 46) * k;
-            const by = y - (compact ? 36 : 74) * k;
-            const w = (compact ? 78 : 126) * (compact ? 1 : k);
-            const h = (compact ? 22 : 40) * (compact ? 1 : k);
-            return (
-              <g
-                className="cursor-pointer"
-                pointerEvents="all"
-                onMouseMove={(e) => tipFromEvent(e, "UZ-TK", "region")}
-                onClick={() => go("UZ-TK")}
-              >
-                <line x1={x} y1={y} x2={bx} y2={by + h / 2} stroke="#13234b" strokeWidth="1.3" strokeOpacity=".7" />
-                {!reduced && <circle cx={x} cy={y} r={6 * k} fill="none" stroke="#2f6bff" strokeWidth="1.5" className="map-pulse" />}
-                <circle cx={x} cy={y} r={4.2 * k + 0.8} fill="#2f6bff" stroke="#fff" strokeWidth="2" />
-                <g transform={`translate(${bx - w / 2} ${by - h / 2})`}>
-                  <rect width={w} height={h} rx={compact ? 7 : 12} fill="#fff" fillOpacity=".9" stroke="#fff" filter={`url(#${P("lift")})`} />
-                  <text x={w / 2} y={compact ? 14.5 : 16 * k} textAnchor="middle" fontSize={(compact ? 9.5 : 12.5) * (compact ? 1 : k)} fontWeight={700} fill="#13234b" style={{ fontFamily: "var(--font-display)" }}>
-                    {tr("Toshkent shahri")}
-                  </text>
-                  {!compact && stat && (
-                    <text x={w / 2} y={32 * k} textAnchor="middle" fontSize={11.5 * k} fontWeight={700} fill="#4b5878" style={{ fontFamily: "var(--font-display)" }}>
-                      {tr("kuzatuvda {n}", { n: stat.risky_count })}
-                    </text>
-                  )}
-                </g>
+            {/* extruded side walls */}
+            {Array.from({ length: depth }, (_, li) => depth - li).map((dy) => (
+              <g key={dy} transform={`translate(0 ${dy})`}>
+                {geom.feats.map((f) => {
+                  const t = tOf(f.code);
+                  return <use key={f.code} href={`#${P(f.code)}`} fill={t < 0 ? "#b9c6dc" : wallColor(t)} />;
+                })}
               </g>
-            );
-          })()}
-        </svg>
-      )}
+            ))}
+            <g transform="translate(0 1)" opacity=".5">
+              {geom.feats.map((f) => (
+                <use key={f.code} href={`#${P(f.code)}`} fill="none" stroke="#fff" strokeWidth="1" />
+              ))}
+            </g>
 
-      {/* permanent glass callout: hottest region */}
-      {geom && hottest && hotFeat && !hover && !selected && !compact && (
-        <div
-          className="glass-strong pointer-events-none absolute z-10 w-[210px] px-4 py-3 text-[14px] leading-relaxed text-ink"
-          style={{ left: Math.min(hotFeat.anchor[0] + 34 * k, width - 220), top: Math.min(hotFeat.anchor[1] + 26 * k, height - 120) }}
-          aria-hidden
-        >
-          <div className="font-display text-[15.5px] font-bold">{regionMeta(hottest.code)?.full ?? hottest.name}</div>
-          <div>
-            {fmtInt(hottest.deals)} {tr("ta savdo")}
-          </div>
-          <div>
-            {tr("past raqobat")} <b className="text-coral">{fmtPct(hottest.low_comp_share)}</b>
-          </div>
-          <div>
-            {tr("navbatda")} <b>{hottest.queue_count} ta</b>
-          </div>
-        </div>
-      )}
+            {/* top faces (interactive) */}
+            <g>
+              {geom.feats.map((f) => {
+                const t = tOf(f.code);
+                const e = evByCode.get(f.code);
+                const stat = byCode.get(f.code);
+                const meta = regionMeta(f.code);
+                const label = e
+                  ? `${meta?.full ?? e.name}: past raqobat ${e.low_comp_share === null ? "—" : fmtPct(e.low_comp_share)}, so‘nggi ${evData?.window_days} kunda ${e.window_lots} lot, navbatda ${e.queue_cases} holat, ${e.rings} guruh`
+                  : stat
+                    ? `${meta?.full ?? stat.name}: past raqobat ${fmtPct(stat.low_comp_share)}, navbatda ${stat.queue_count} ta`
+                    : meta?.full ?? f.code;
+                return (
+                  <use
+                    key={f.code}
+                    href={`#${P(f.code)}`}
+                    className="map-region"
+                    fill={t < 0 ? "#dfe6f2" : mapColor(t)}
+                    stroke="#fff"
+                    strokeOpacity=".95"
+                    strokeWidth={compact ? 0.9 : 1.4}
+                    strokeLinejoin="round"
+                    tabIndex={0}
+                    role="button"
+                    aria-label={label}
+                    aria-pressed={selected === f.code}
+                    onMouseMove={(ev2) => tipFromEvent(ev2, f.code, "region")}
+                    onClick={() => go(f.code)}
+                    onKeyDown={(ev2) => {
+                      if (ev2.key === "Enter" || ev2.key === " ") {
+                        ev2.preventDefault();
+                        go(f.code);
+                      }
+                    }}
+                    onFocus={() => setHover({ x: f.anchor[0], y: f.anchor[1], code: f.code, kind: "region" })}
+                    onBlur={() => setHover(null)}
+                  />
+                );
+              })}
+            </g>
 
-      {/* tooltip */}
-      {hover && geom && <MapTooltip tip={hover} stat={byCode.get(hover.code)} width={width} height={height} />}
+            {/* glass sheen */}
+            <rect x="0" y="0" width={width} height={height} fill={`url(#${P("sheen")})`} clipPath={`url(#${P("land")})`} pointerEvents="none" />
+
+            {/* hovered region lifted */}
+            {hoveredFeat && (
+              <g pointerEvents="none" transform="translate(0 -4)" filter={`url(#${P("lift")})`}>
+                <use href={`#${P(hoveredFeat.code)}`} fill={tOf(hoveredFeat.code) < 0 ? "#e8eef8" : mapColor(tOf(hoveredFeat.code))} stroke="#fff" strokeWidth="2.4" />
+                <use href={`#${P(hoveredFeat.code)}`} fill="#fff" fillOpacity=".16" />
+              </g>
+            )}
+          </svg>
+        )}
+
+        {/* live layer: replay flashes, group arcs, queue pulses (separate layer so the relief is never repainted per frame) */}
+        {ready && (
+          <svg
+            data-map-anim
+            width={width}
+            height={height}
+            viewBox={`0 0 ${width} ${height}`}
+            role="group"
+            aria-label={tr("Guruh yoylari va bugungi navbat")}
+            className="block overflow-visible"
+            style={{ position: "absolute", inset: 0, willChange: "transform" }}
+            pointerEvents="none"
+          >
+            <ReplayFlashes day={day} feats={geom.feats} P={P} k={k} reduced={reduced} />
+
+            <ArcFlows
+              arcs={arcGeom}
+              reduced={reduced}
+              k={k}
+              P={P}
+              hover={hoverArc}
+              onHover={(e, g) => tipFromEvent(e, g.a.from, "arc", { arc: g.a })}
+              onLeave={() => setHover(null)}
+              onTap={onArcTap}
+              onOpen={openArc}
+              onFocusArc={(g) => {
+                const mid = geom.project(ANCHOR[g.a.to]);
+                setHover({ x: mid[0], y: mid[1], code: g.a.from, kind: "arc", arc: g.a });
+              }}
+              label={arcLabel}
+            />
+
+            <QueuePulses
+              pulses={pulses}
+              k={k}
+              gap={pulseGap(k)}
+              reduced={reduced}
+              hover={tip?.kind === "pulse" ? tip.pulse?.p.lot_id ?? null : null}
+              onHover={(e, g) => tipFromEvent(e, g.p.region ?? "", "pulse", { pulse: g })}
+              onLeave={() => setHover(null)}
+              onOpen={openPulse}
+              onFocusPulse={(g) => setHover({ x: g.x, y: g.y, code: g.p.region ?? "", kind: "pulse", pulse: g })}
+            />
+          </svg>
+        )}
+
+        {/* static top layer: labels + Toshkent shahri callout */}
+        {ready && (
+          <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden className="block overflow-visible" style={{ position: "absolute", inset: 0, willChange: "transform" }} pointerEvents="none">
+            <g pointerEvents="none">
+              {geom.feats.map((f) => {
+                if (f.code === "UZ-TK") return null;
+                if (compact && COMPACT_HIDE.has(f.code)) return null;
+                if (!compact && (f.code === "UZ-TO" || f.code === "UZ-SI")) return null; // small: hover tooltip only
+                const small = SMALL.has(f.code);
+                const stat = byCode.get(f.code);
+                const meta = regionMeta(f.code);
+                const name = meta?.short ?? f.code;
+                const [x, y] = f.anchor;
+                const fs = (compact ? 10 : 14) * (compact ? 1 : k);
+                const ly = y - (compact ? 9 : 14) * k - 2;
+                const count = stat?.risky_count;
+                const pillText = count !== undefined ? tr("kuzatuvda {n}", { n: count }) : "";
+                const pillW = (pillText.length * 6.3 + 14) * k;
+                const pillH = (compact ? 13 : 17) * (compact ? 1 : k);
+                return (
+                  <g key={f.code}>
+                    <text
+                      x={x}
+                      y={ly}
+                      textAnchor="middle"
+                      fontSize={fs}
+                      fontWeight={700}
+                      fill="#13234b"
+                      stroke="#fff"
+                      strokeWidth={3.2}
+                      strokeOpacity=".85"
+                      paintOrder="stroke"
+                      style={{ fontFamily: "var(--font-display)", letterSpacing: "-0.01em" }}
+                    >
+                      {name}
+                    </text>
+                    {count !== undefined && !compact && !small && (top5.has(f.code) || hover?.code === f.code || selected === f.code) && (
+                      <g transform={`translate(${x} ${y + 12 * k + pillH / 2})`}>
+                        <rect x={-pillW / 2} y={-pillH / 2} width={pillW} height={pillH} rx={pillH / 2} fill="#fff" fillOpacity=".88" stroke="#fff" />
+                        <text y={4 * k} textAnchor="middle" fontSize={11 * k} fontWeight={700} fill="#13234b" style={{ fontFamily: "var(--font-display)" }}>
+                          {pillText}
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+
+            {/* Toshkent shahri: tiny polygon → marker + callout */}
+            {(() => {
+              const f = geom.feats.find((x) => x.code === "UZ-TK");
+              if (!f) return null;
+              const stat = byCode.get("UZ-TK");
+              const [x, y] = f.anchor;
+              const bx = x - (compact ? 22 : 46) * k;
+              const by = y - (compact ? 36 : 74) * k;
+              const w = (compact ? 78 : 126) * (compact ? 1 : k);
+              const h = (compact ? 22 : 40) * (compact ? 1 : k);
+              return (
+                <g className="cursor-pointer" pointerEvents="all" onMouseMove={(e) => tipFromEvent(e, "UZ-TK", "region")} onClick={() => go("UZ-TK")}>
+                  <line x1={x} y1={y} x2={bx} y2={by + h / 2} stroke="#13234b" strokeWidth="1.3" strokeOpacity=".7" />
+                  <circle cx={x} cy={y} r={3.4 * k + 0.6} fill="#13234b" stroke="#fff" strokeWidth="1.6" />
+                  <g transform={`translate(${bx - w / 2} ${by - h / 2})`}>
+                    <rect width={w} height={h} rx={compact ? 7 : 12} fill="#fff" fillOpacity=".9" stroke="#fff" filter={`url(#${P("lift")})`} />
+                    <text x={w / 2} y={compact ? 14.5 : 16 * k} textAnchor="middle" fontSize={(compact ? 9.5 : 12.5) * (compact ? 1 : k)} fontWeight={700} fill="#13234b" style={{ fontFamily: "var(--font-display)" }}>
+                      {tr("Toshkent shahri")}
+                    </text>
+                    {!compact && stat && (
+                      <text x={w / 2} y={32 * k} textAnchor="middle" fontSize={11.5 * k} fontWeight={700} fill="#4b5878" style={{ fontFamily: "var(--font-display)" }}>
+                        {tr("kuzatuvda {n}", { n: stat.risky_count })}
+                      </text>
+                    )}
+                  </g>
+                </g>
+              );
+            })()}
+          </svg>
+        )}
+
+        {/* permanent glass callout: region with the highest low-competition share */}
+        {ready && hottestCode && hotFeat && !tip && !selected && !compact && (
+          <HotCallout
+            code={hottestCode}
+            share={fill.m.get(hottestCode) ?? 0}
+            e={evByCode.get(hottestCode)}
+            stat={byCode.get(hottestCode)}
+            fillDays={evData?.fill_days}
+            style={{ left: Math.min(hotFeat.anchor[0] + 34 * k, width - 220), top: Math.min(hotFeat.anchor[1] + 26 * k, height - 120) }}
+          />
+        )}
+
+        {!compact && ticker}
+
+        {/* tooltip */}
+        {tip && geom && (
+          <MapTooltip tip={tip} stat={byCode.get(tip.code)} e={evByCode.get(tip.code)} ev={evData} width={width} height={height} onClose={() => setPin(null)} />
+        )}
+        {unplaced > 0 && <span className="sr-only">{tr("Navbatdagi {n} ta holatning viloyati aniqlanmagan, ular xaritada ko‘rsatilmagan", { n: unplaced })}</span>}
+      </div>
+      {compact && ticker}
     </div>
   );
 }
 
-function MapTooltip({ tip, stat, width, height }: { tip: Tip; stat?: RegionStat; width: number; height: number }) {
-  const top = Math.min(Math.max(8, tip.y + 14), Math.max(8, height - 120));
+function HotCallout({ code, share, e, stat, fillDays, style }: { code: string; share: number; e?: MapRegion; stat?: RegionStat; fillDays?: number; style: React.CSSProperties }) {
+  return (
+    <div className="glass-strong pointer-events-none absolute z-10 w-[210px] px-4 py-3 text-[14px] leading-relaxed text-ink" style={style} aria-hidden>
+      <div className="font-display text-[15.5px] font-bold">{regionMeta(code)?.full ?? stat?.name ?? code}</div>
+      <div>
+        {tr("past raqobat")} <b className="text-coral">{fmtPct(share)}</b>
+      </div>
+      {e ? (
+        <>
+          <div className="text-ink-2">{tr("{d} kunda {n} lot", { d: fillDays ?? 90, n: fmtInt(e.lots_90d) })}</div>
+          <div>
+            {tr("navbatda")} <b>{tr("{n} holat", { n: e.queue_cases })}</b>
+          </div>
+        </>
+      ) : (
+        stat && (
+          <div>
+            {tr("navbatda")} <b>{stat.queue_count} ta</b>
+          </div>
+        )
+      )}
+    </div>
+  );
+}
+
+const ym = (iso: string | null) => (iso ? `${iso.slice(5, 7)}.${iso.slice(0, 4)}` : "");
+
+function MapTooltip({ tip, stat, e, ev, width, height, onClose }: { tip: Tip; stat?: RegionStat; e?: MapRegion; ev: MapEvents | null; width: number; height: number; onClose: () => void }) {
+  const top = Math.min(Math.max(8, tip.y + 14), Math.max(8, height - 130));
+  const pos = (w: number) => ({ left: Math.min(Math.max(8, tip.x + 18), Math.max(8, width - w - 8)), top });
+  const cls = `glass-strong absolute z-20 px-4 py-2.5 text-[13.5px] leading-snug text-ink ${tip.pinned ? "pointer-events-auto" : "pointer-events-none"}`;
+
   if (tip.kind === "arc" && tip.arc) {
     const a = tip.arc;
+    const from = regionMeta(a.from)?.short ?? a.from;
+    const to = regionMeta(a.to)?.short ?? a.to;
     return (
-      <div className="glass-strong pointer-events-none absolute z-20 max-w-[330px] px-4 py-2.5 text-[13.5px] leading-snug text-ink" style={{ left: Math.min(Math.max(8, tip.x + 18), Math.max(8, width - 338)), top }} role="tooltip">
-        <b>Guruh {a.group_id}:</b> {regionMeta(a.from)?.short} ↔ {regionMeta(a.to)?.short} · {fmtInt(a.lots)} lot
-        <div className="mt-0.5 text-[12.5px] text-muted">{tr("Bosing: guruhni ochish")}</div>
+      <div className={`${cls} max-w-[330px]`} style={pos(330)} role="tooltip" data-map-tip="arc">
+        <div>
+          <b>
+            {a.group_id} {tr("guruh")}
+          </b>
+          {a.n_firms ? `: ${a.n_firms} ${tr("firma")},` : ":"} {fmtInt(a.lots)} lot, {from} → {to}
+        </div>
+        {a.kind && <div className="mt-0.5 text-[12.5px] text-ink-2">{tr("Turi")}: {tr(kindLabel(a.kind))}</div>}
+        {a.direction === "time" && (
+          <div className="text-[12.5px] text-ink-2">
+            {tr("Avval {a} ({d1}), keyin {b} ({d2})", { a: from, d1: ym(a.first_from), b: to, d2: ym(a.first_to) })}
+          </div>
+        )}
+        {a.top_firms.length > 0 && (
+          <div className="text-[12.5px] text-ink-2">
+            {tr("Faol firmalar")}: {a.top_firms.map((n) => clean(maskName(n))).join(", ")}
+          </div>
+        )}
+        {tip.pinned ? (
+          <div className="mt-1.5 flex items-center gap-3">
+            <Link to={`/guruh/${encodeURIComponent(a.group_id)}`} className="font-semibold text-primary underline">
+              {tr("Guruhni ochish")} →
+            </Link>
+            <button type="button" onClick={onClose} className="ml-auto text-[12.5px] text-muted underline">
+              {tr("Yopish")}
+            </button>
+          </div>
+        ) : (
+          <div className="mt-0.5 text-[12.5px] text-muted">{tr("Bosing: guruhni ochish")}</div>
+        )}
       </div>
     );
   }
+
+  if (tip.kind === "pulse" && tip.pulse) {
+    const { p, rank } = tip.pulse;
+    return (
+      <div className={`${cls} max-w-[320px]`} style={pos(320)} role="tooltip" data-map-tip="pulse">
+        <div>
+          <b>{tr("Navbatda {n}-o‘rin", { n: rank })}</b>
+          {p.score !== null && <> · {tr("ball")} <b className="text-coral">{p.score}</b></>}
+          {p.case_size > 1 && <> · {tr("{n} lotli holat", { n: p.case_size })}</>}
+        </div>
+        {p.from_commission && <div className="text-[12.5px] font-semibold text-primary">{tr("Komissiyadan yuborilgan")}</div>}
+        {p.status && p.status !== "open" && <div className="text-[12.5px] text-muted">{tr("Qaror qabul qilingan")}</div>}
+        <PulseTitle p={p} />
+        <div className="mt-0.5 text-[12.5px] text-muted">{tr("Bosing: lotni ochish")}</div>
+      </div>
+    );
+  }
+
   const meta = regionMeta(tip.code);
   return (
-    <div className="glass-strong pointer-events-none absolute z-20 max-w-[300px] px-3.5 py-2.5 text-[13.5px] leading-snug text-ink" style={{ left: Math.min(Math.max(8, tip.x + 18), Math.max(8, width - 308)), top }} role="tooltip">
-      <div className="font-display text-[15px] font-bold">{meta?.full ?? stat?.name ?? tip.code}</div>
-      {stat ? (
+    <div className={`${cls} max-w-[310px] px-3.5`} style={pos(310)} role="tooltip" data-map-tip="region">
+      <div className="font-display text-[15px] font-bold">{meta?.full ?? e?.name ?? stat?.name ?? tip.code}</div>
+      {e && ev ? (
+        <div className="text-ink-2">
+          <div>
+            {tr("Past raqobat")} <b className="text-coral">{e.low_comp_share === null ? "—" : fmtPct(e.low_comp_share)}</b>{" "}
+            <span className="text-[12.5px] text-muted">({tr("{d} kunda {a} lotdan {b} tasida ≤2 ishtirokchi", { d: ev.fill_days, a: fmtInt(e.lots_90d), b: fmtInt(e.low_comp_90d) })})</span>
+          </div>
+          <div>
+            {tr("{d} kunda {n} lot", { d: ev.window_days, n: fmtInt(e.window_lots) })} · {tr("navbatda")} <b>{tr("{n} holat", { n: e.queue_cases })}</b> · <b>{e.rings}</b> {tr("guruh")}
+          </div>
+        </div>
+      ) : stat ? (
         <div className="text-ink-2">
           {fmtInt(stat.deals)} {tr("ta savdo")} · {tr("past raqobat")} <b className="text-coral">{fmtPct(stat.low_comp_share)}</b> · {tr("navbatda")} <b>{stat.queue_count}</b>
         </div>
@@ -609,29 +708,54 @@ function MapTooltip({ tip, stat, width, height }: { tip: Tip; stat?: RegionStat;
   );
 }
 
+function PulseTitle({ p }: { p: MapPulse }) {
+  const t = clean(p.title);
+  if (!t) return null;
+  return (
+    <div className="mt-0.5 line-clamp-2 text-[12.5px] text-ink-2" lang="uz">
+      {t}
+    </div>
+  );
+}
+
+/** Legend under the map: one entry per visual, in plain Uzbek. */
 export function MapLegend({ regions }: { regions: RegionStat[]; arcCount?: number }) {
+  const { data } = useMapEvents(regions.length > 0);
   if (!regions.length) return null;
-  const v = regions.map((r) => r.low_comp_share);
+  const v = data ? data.regions.map((r) => r.low_comp_share).filter((x): x is number => x !== null) : regions.map((r) => r.low_comp_share);
+  if (!v.length) return null;
   const min = Math.min(...v);
   const max = Math.max(...v);
   const stops = [0, 0.25, 0.5, 0.75, 1].map((t) => `${mapColor(Math.pow(t, 1.35))} ${t * 100}%`).join(",");
+  const placed = data ? data.pulses.filter((p) => p.region).length : 0;
+  const total = data?.pulses.length ?? 0;
+  const fromComm = data?.pulses.filter((p) => p.from_commission).length ?? 0;
   return (
-    <div className="flex items-center gap-x-4 overflow-hidden whitespace-nowrap text-[13px] font-medium text-ink-2">
-      <span className="flex items-center gap-1.5">
-        {tr("Past raqobat")}
-        <span className="tabular font-semibold">{fmtPct(min)}</span>
-        <span className="h-2.5 w-20 rounded-full border border-white shadow-sm" style={{ background: `linear-gradient(90deg, ${stops})` }} aria-hidden />
-        <span className="tabular font-semibold">{fmtPct(max)}</span>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] font-medium text-ink-2" data-map-legend>
+      <span className="flex items-center gap-1.5" title={data ? tr("So‘nggi {d} kunda 2 va undan kam ishtirokchi bo‘lgan lotlar ulushi", { d: data.fill_days }) : undefined}>
+        {data ? tr("Past raqobat (≤2 ishtirokchi, {d} kun)", { d: data.fill_days }) : tr("Past raqobat")}
+        <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+          <span className="tabular font-semibold">{fmtPct(min)}</span>
+          <span className="h-2.5 w-16 rounded-full border border-white shadow-sm" style={{ background: `linear-gradient(90deg, ${stops})` }} aria-hidden />
+          <span className="tabular font-semibold">{fmtPct(max)}</span>
+        </span>
       </span>
-      <span className="flex items-center gap-1.5">
-        <span className="inline-block size-2.5 rounded-full border-2 border-white bg-coral shadow" aria-hidden />
-        {tr("kuzatuvda")}
-      </span>
+      {data && total > 0 && (
+        <span className="flex items-center gap-1.5" title={placed < total ? tr("{n} ta holatning viloyati aniqlanmagan", { n: total - placed }) : undefined}>
+          <span className="inline-block size-2.5 rounded-full border-2 border-white bg-coral shadow" aria-hidden />
+          {tr("bugungi navbat")} <span className="tabular">({placed < total ? `${placed}/${total}` : total})</span>
+        </span>
+      )}
+      {fromComm > 0 && (
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block size-2.5 rotate-45 border-2 border-white bg-[#2f6bff] shadow" aria-hidden />
+          {tr("Komissiyadan")}
+        </span>
+      )}
       <span className="flex items-center gap-1.5">
         <span className="inline-block h-[3px] w-5 rounded-full bg-gradient-to-r from-[#4d86ff] to-[#ef6a55]" aria-hidden />
-        {tr("guruh oqimi")}
+        {tr("bir guruh 2 viloyatda yutgan")} <span className="text-muted">({tr("qalinlik = lot")})</span>
       </span>
-      <span className="hidden text-muted sm:inline">· {tr("viloyatni bosing")}</span>
     </div>
   );
 }

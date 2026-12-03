@@ -47,6 +47,7 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:4400", "http
 from app.api.network import router as network_router, warm as network_warm  # noqa: E402
 
 app.include_router(network_router)
+from app.api.map_events import router as map_router; app.include_router(map_router)  # noqa: E402,E702 — /api/map/events
 
 
 # ====================================================================== ma'lumot
